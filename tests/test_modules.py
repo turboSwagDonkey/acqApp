@@ -915,36 +915,125 @@ def check_path2_device_ids(r: Report, win) -> None:
         win._extra_cams.clear()     # a fake handle must not reach close_camera
 
 
+class _FakeEcc1c:
+    """The ECC-1C's ASCII simple mode, answers as the rig's gave them
+    (2026-11-23, COM7). With `trailing_ok`, value answers bring an extra
+    line, so a reader that pairs answers by position would go wrong."""
+
+    def __init__(self, *_a, fpmin=-1.0, fpmax=2.5, start="OK",
+                 trailing_ok=False, **_k):
+        self.fpmin, self.fpmax, self.start = fpmin, fpmax, start
+        self.trailing_ok = trailing_ok
+        self.sent: list[str] = []
+        self.closed = False
+        self._out = b""
+
+    def reset_input_buffer(self) -> None:
+        self._out = b""
+
+    def write(self, data: bytes) -> None:
+        cmd = data.decode("ascii").strip()
+        self.sent.append(cmd)
+        self._out += (self._answer(cmd) + "\r\n").encode("ascii")
+
+    def readline(self) -> bytes:
+        line, sep, self._out = self._out.partition(b"\n")
+        return line + sep
+
+    def close(self) -> None:
+        self.closed = True
+
+    def _answer(self, cmd: str) -> str:
+        name, _, arg = cmd.partition("=")
+        values = {"GETFPMIN": f"{self.fpmin:.3f}", "GETFPMAX": f"{self.fpmax:.3f}",
+                  "GETDEVICESN": "DeviceSN: ANAE2209", "GETVERSION": "2.1.741648",
+                  "GETTEMP": "31.250"}
+        if name == "START":
+            return self.start
+        if name in values:
+            return values[name] + ("\r\nOK" if self.trailing_ok else "")
+        if name == "SETFP":
+            v = float(arg)
+            return "OL" if v < self.fpmin else "OU" if v > self.fpmax else "OK"
+        if name == "SETCURRENT":
+            return "OK"
+        return "NO"
+
+
+def check_etl_ecc1c(r: Report) -> None:
+    """The ECC-1C over serial (a fake one): handshake, the lens's range,
+    writes that only count once accepted, rest on close. Query answers are
+    the device's own; SETFP's "OK" is still the docs'."""
+    from acqApp.devices.etl.control import Ecc1cError, EtlController
+    from acqApp.devices.etl.settings import EtlSettings
+
+    dev = _FakeEcc1c(trailing_ok=True)
+    c = EtlController("COM7", EtlSettings(min_dpt=-2.0, max_dpt=3.0),
+                      opener=lambda *a, **k: dev)
+    r.check(c.limits == (-1.0, 2.5) and c.info == {"lens_sn": "ANAE2209",
+                                                   "firmware": "2.1.741648"},
+            f"connect: the cap narrows to the lens's own range, its SN read "
+            f"({c.limits}, {c.info})")
+    seen: list[float] = []
+    c.set_sink(seen.append)
+    c.apply_settings(EtlSettings(dpt=9.0))
+    r.check(dev.sent[-1] == "SETFP=2.5000" and seen == [2.5] and c.dpt == 2.5,
+            f"an out-of-range setpoint is written at the lens's edge "
+            f"({dev.sent[-1]}, {seen})")
+    r.check(c.temperature_c() == 31.25, "the lens temperature reads back")
+
+    dev.fpmax = 1.0                 # the controller now refuses 2.0
+    try:
+        c.apply_settings(EtlSettings(dpt=2.0))
+        refused = False
+    except Ecc1cError:
+        refused = True
+    r.check(refused and c.dpt == 2.5 and seen == [2.5],
+            "a refused write raises and is neither held nor recorded")
+    c.close()
+    r.check(dev.sent[-1] == "SETCURRENT=0" and dev.closed,
+            "close rests the lens unpowered and frees the port")
+
+    bad = _FakeEcc1c(start="ERROR")
+    try:
+        EtlController("COM7", opener=lambda *a, **k: bad)
+        raised = False
+    except Ecc1cError:
+        raised = True
+    r.check(raised and bad.closed,
+            "no OK to START: the open raises (the adapter mocks) and the port is freed")
+
+
 def check_etl(r: Report, win) -> None:
-    """The setpoint is clamped to the driver's range before it is written."""
+    """The setpoint is clamped to the range before it is written."""
     from acqApp.devices.etl.control import MockEtlController
     from acqApp.devices.etl.settings import EtlSettings
 
-    c = MockEtlController(settings=EtlSettings(min_volts=1.0, max_volts=2.0))
+    c = MockEtlController(settings=EtlSettings(min_dpt=1.0, max_dpt=2.0))
     seen: list[float] = []
     c.set_sink(seen.append)
-    c.apply_settings(EtlSettings(volts=9.0))
-    c.apply_settings(EtlSettings(volts=-3.0))
+    c.apply_settings(EtlSettings(dpt=9.0))
+    c.apply_settings(EtlSettings(dpt=-3.0))
     r.check(seen == [2.0, 1.0], f"out-of-range setpoints clamp to the range ({seen})")
-    r.check(EtlSettings(volts=3.0, min_volts=4.0, max_volts=2.0).clamped() == 3.0,
+    r.check(EtlSettings(dpt=3.0, min_dpt=4.0, max_dpt=2.0).clamped() == 3.0,
             "reversed limits still bound the value")
     etl = next(m for m in win._modules if m.key == "etl")
-    etl.set_volts(0.5)
-    r.check(etl.controller.volts == 0.5 and "0.500 V" in etl._output_text(),
+    etl.set_dpt(0.5)
+    r.check(etl.controller.dpt == 0.5 and "+0.500 dpt" in etl._output_text(),
             f"the panel's setpoint reaches the controller ({etl._output_text()!r})")
-    r.check(etl.metadata()["etl_volts"] == 0.5 and etl.metadata()["etl_device"] == "mock",
+    r.check(etl.metadata()["etl_dpt"] == 0.5 and etl.metadata()["etl_device"] == "mock",
             "metadata files the held value and that it was emulated")
 
 
 def check_etl_offset(r: Report, win) -> None:
-    """Offset (µm) and Setpoint (V) are one value through the calibration;
-    without one, only volts."""
+    """Offset (µm) and Setpoint (dpt) are one value through the calibration;
+    without one, only dioptres."""
     from acqApp.devices.etl.settings import EtlSettings
 
-    s = EtlSettings(volts=3.0, cofocal_volts=2.0, um_per_volt=40.0)
-    r.check(s.offset_um() == 40.0 and s.volts_for(-20.0) == 1.5,
-            "offset = (V − co-focal) × µm/V, and back")
-    r.check(EtlSettings(volts=3.0).offset_um() is None,
+    s = EtlSettings(dpt=3.0, cofocal_dpt=2.0, um_per_dpt=40.0)
+    r.check(s.offset_um() == 40.0 and s.dpt_for(-20.0) == 1.5,
+            "offset = (dpt − co-focal) × µm/dpt, and back")
+    r.check(EtlSettings(dpt=3.0).offset_um() is None,
             "control: uncalibrated has no offset")
 
     etl = next(m for m in win._modules if m.key == "etl")
@@ -954,21 +1043,28 @@ def check_etl_offset(r: Report, win) -> None:
             and etl.focus_offset().um is None,
             "uncalibrated: the offset box is off and set_offset_um refuses")
     p._spn_gain.setValue(40.0)
-    p._spn_cofocal.setValue(2.0)
-    r.check(etl.set_offset_um(60.0) and abs(etl.controller.volts - 3.5) < 1e-9,
-            f"60 µm at 40 µm/V from 2 V co-focal writes 3.5 V "
-            f"(got {etl.controller.volts})")
-    p.set_volts(1.0)
+    p._spn_cofocal.setValue(1.0)
+    r.check(etl.set_offset_um(60.0) and abs(etl.controller.dpt - 2.5) < 1e-9,
+            f"60 µm at 40 µm/dpt from 1 dpt co-focal writes 2.5 dpt "
+            f"(got {etl.controller.dpt})")
+    p.set_dpt(0.0)
     r.check(abs(p._spn_um.value() + 40.0) < 1e-9 and etl.focus_offset().um == -40.0,
-            f"a volts edit moves the offset box (−40 µm, got {p._spn_um.value()})")
+            f"a dpt edit moves the offset box (−40 µm, got {p._spn_um.value()})")
     p.set_offset_um(9999.0)
-    lo, hi = p.settings.limits
-    r.check(abs(etl.controller.volts - hi) < 1e-9,
-            "an offset past the driver's range stops at its edge")
+    lo, hi = etl.controller.limits
+    r.check(abs(etl.controller.dpt - hi) < 1e-9,
+            "an offset past the lens's range stops at its edge")
     meta = etl.metadata()
-    r.check(meta["etl_um_per_volt"] == 40.0 and meta["etl_cofocal_volts"] == 2.0
-            and abs(meta["etl_offset_um"] - (hi - 2.0) * 40.0) < 1e-6,
+    r.check(meta["etl_um_per_dpt"] == 40.0 and meta["etl_cofocal_dpt"] == 1.0
+            and abs(meta["etl_offset_um"] - (hi - 1.0) * 40.0) < 1e-6,
             "metadata files the offset and the calibration that made it")
+
+    p.set_limits((-1.0, 2.0))       # a lens narrower than the cap
+    r.check((p._spn_v.minimum(), p._spn_v.maximum()) == (-1.0, 2.0)
+            and abs(p._spn_um.maximum() - 40.0) < 1e-9,
+            f"the lens's range bounds the setpoint and, through the "
+            f"calibration, the offset (max {p._spn_um.maximum()} µm)")
+    p.set_limits(etl.controller.limits)
 
 
 def check_stage_overlay(r: Report, win) -> None:
@@ -979,9 +1075,9 @@ def check_stage_overlay(r: Report, win) -> None:
     g = ZGauge()
     g.set_position(100.0)
     r.check(g.path2_um is None, "control: no ETL, no path 2 plane")
-    g.set_offset(FocusOffset(volts=1.0, um=None))
+    g.set_offset(FocusOffset(dpt=1.0, um=None))
     r.check(g.path2_um is None, "uncalibrated: no plane to place")
-    g.set_offset(FocusOffset(volts=1.0, um=60.0))
+    g.set_offset(FocusOffset(dpt=1.0, um=60.0))
     r.check(g.path2_um == 160.0, "path 2's plane is Z + offset")
     g.clear_position()
     r.check(g.path2_um is None, "no position: no plane")
@@ -1417,6 +1513,7 @@ def _part_path2() -> int:
         check_path2_isolated(r, win)
         check_path2_files(r, win, tmp)
         check_path2_device_ids(r, win)
+        check_etl_ecc1c(r)
         check_etl(r, win)
         check_etl_offset(r, win)
         check_stage_overlay(r, win)

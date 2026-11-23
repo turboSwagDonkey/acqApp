@@ -96,8 +96,8 @@ def _panel(key: str):
     if key == "stage_etl":          # the stage page with path 2's plane on the Z gauge
         win = make_window({"stage", "etl"})
         etl, stage = win._module("etl"), win._module("stage")
-        etl.panel._spn_gain.setValue(40.0)      # µm/V, a stand-in calibration
-        etl.panel._spn_cofocal.setValue(2.0)
+        etl.panel._spn_gain.setValue(40.0)      # µm/dpt, a stand-in calibration
+        etl.panel._spn_cofocal.setValue(1.0)
         etl.set_offset_um(60.0)
         stage.update_display()
         return stage.panel.view, win

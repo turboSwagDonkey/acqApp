@@ -1,6 +1,6 @@
-"""Path 2's electrically tunable lens: an AO setpoint that offsets path 2's
-focal plane from path 1's, logged on the clock and drawn on the stage's Z
-gauge (through `ModuleHost.focus_offset`)."""
+"""Path 2's electrically tunable lens: a focal-power setpoint (ECC-1C over
+USB serial) that offsets path 2's focal plane from path 1's, logged on the
+clock and drawn on the stage's Z gauge (through `ModuleHost.focus_offset`)."""
 from __future__ import annotations
 
 from dataclasses import asdict, replace
@@ -34,30 +34,31 @@ class EtlModule(ModuleAdapter):
         return self.panel
 
     def _on_settings(self, s: EtlSettings) -> None:
-        config.save_settings(self.key, asdict(s), keep=("min_volts", "max_volts"))
+        config.save_settings(self.key, asdict(s), keep=("min_dpt", "max_dpt"))
         self._write(s)
 
     def build_controller(self, emulate: bool) -> None:
-        """Real only with a channel named in rigs.json: unset reads as
-        fitted there, and a guessed AO line may be another device's."""
+        """Real only with a port named in rigs.json (`channels.etl`, e.g.
+        "COM7"): a guessed serial port may be another device's."""
         s = self.panel.settings
-        chan = config.rig_channel(self.key)
+        port = config.rig_channel(self.key)
         self._real = False
         if emulate:
-            self.controller = MockEtlController(chan or "", s)
-        elif not config.rig_has(self.key) or chan is None:
-            print(f"[main] ETL: no channel for rig "
+            self.controller = MockEtlController(port or "", s)
+        elif not config.rig_has(self.key) or port is None:
+            print(f"[main] ETL: no port for rig "
                   f"{config.active_rig() or '(none set)'} — continuing without it")
             self.controller = MockEtlController("", s)
         else:
             try:
-                self.controller = EtlController(chan, s)
+                self.controller = EtlController(port, s)
                 self._real = True
-            except Exception as e:      # noqa: BLE001 — no DAQ, line busy
-                print(f"[main] ETL: not available on {chan} — {short_error(e)}; "
+            except Exception as e:      # noqa: BLE001 — unplugged, port held by Cockpit
+                print(f"[main] ETL: not available on {port} — {short_error(e)}; "
                       f"continuing without it")
-                self.controller = MockEtlController(chan, s)
-        self._write(s)
+                self.controller = MockEtlController(port, s)
+        self.panel.set_limits(self.controller.limits)
+        self._write(self.panel.settings)
 
     def _write(self, s: EtlSettings) -> None:
         # A slot: a DAQ error escaping it would abort the app.
@@ -73,21 +74,21 @@ class EtlModule(ModuleAdapter):
         if off is None:
             return "—"
         um = "" if off.um is None else f"  ({off.um:+.1f} µm)"
-        return f"{off.volts:.3f} V{um}" + ("" if self._real else "  (emulated)")
+        return f"{off.dpt:+.3f} dpt{um}" + ("" if self._real else "  (emulated)")
 
     # ── path 2's focal plane, for the stage's Z gauge ──
     def focus_offset(self) -> FocusOffset | None:
         """What was written, not what the panel asks: a failed write must not
         show as the plane moved."""
-        v = self.controller.volts if self.controller is not None else None
+        v = self.controller.dpt if self.controller is not None else None
         if v is None:
             return None
-        s = replace(self.panel.settings, volts=v)
-        return FocusOffset(volts=v, um=s.offset_um())
+        s = replace(self.panel.settings, dpt=v)
+        return FocusOffset(dpt=v, um=s.offset_um())
 
     # ── what a routine may drive (none call it yet) ──
-    def set_volts(self, v: float) -> None:
-        self.panel.set_volts(v)
+    def set_dpt(self, v: float) -> None:
+        self.panel.set_dpt(v)
 
     def set_offset_um(self, um: float) -> bool:
         """False without a calibration."""
@@ -102,22 +103,28 @@ class EtlModule(ModuleAdapter):
         c = self.controller
         if c is None:
             return
-        c.set_sink(lambda v: rec.put("etl_volts", v))
-        if c.volts is not None:     # the file opens with the held value
-            rec.put("etl_volts", c.volts)
+        c.set_sink(lambda v: rec.put("etl_dpt", v))
+        if c.dpt is not None:       # the file opens with the held value
+            rec.put("etl_dpt", c.dpt)
 
     def metadata(self) -> dict[str, Any]:
         s = self.panel.settings
         c = self.controller
+        lo, hi = c.limits if c is not None else s.limits
+        info = c.info if c is not None else {}
+        temp = c.temperature_c() if c is not None else None
         return {
-            "etl_device":    "NI AO" if self._real else "mock",
-            "etl_channel":   c.channel if c is not None else "",
-            "etl_volts":     c.volts if c is not None and c.volts is not None
-                             else s.clamped(),
-            "etl_min_volts": s.limits[0],
-            "etl_max_volts": s.limits[1],
+            "etl_device":    "Optotune ECC-1C" if self._real else "mock",
+            "etl_port":      c.channel if c is not None else "",
+            "etl_lens_sn":   info.get("lens_sn", ""),
+            "etl_firmware":  info.get("firmware", ""),
+            "etl_temp_c":    "" if temp is None else temp,
+            "etl_dpt":       c.dpt if c is not None and c.dpt is not None
+                             else s.clamped((lo, hi)),
+            "etl_min_dpt":   lo,
+            "etl_max_dpt":   hi,
             # The offset is derived: the calibration that made it goes too.
-            "etl_offset_um":     s.offset_um() if s.calibrated else "",
-            "etl_cofocal_volts": s.cofocal_volts,
-            "etl_um_per_volt":   s.um_per_volt,
+            "etl_offset_um":   s.offset_um() if s.calibrated else "",
+            "etl_cofocal_dpt": s.cofocal_dpt,
+            "etl_um_per_dpt":  s.um_per_dpt,
         }

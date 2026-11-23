@@ -14,9 +14,9 @@ Sink = Callable[[Any], None]
 
 @dataclass(frozen=True)
 class FocusOffset:
-    """Path 2's focal plane relative to path 1's (the ETL): the volts held,
-    and their µm along stage Z, None until the ETL is calibrated."""
-    volts: float
+    """Path 2's focal plane relative to path 1's (the ETL): the dioptres
+    held, and their µm along stage Z, None until the ETL is calibrated."""
+    dpt: float
     um: float | None
 
 

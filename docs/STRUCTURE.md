@@ -172,9 +172,10 @@ devices/                one package per instrument
     roi_store.py         save/load named ROI sets; session/archive rotation (no Qt)
   etl/                  path 2's electrically tunable lens: path 2's focal-plane
                         offset from path 1's
-    control.py          one NI AO line held at a setpoint (+ mock); each write
-                        is recorded as etl_volts
-    panel.py            Offset (µm) and Setpoint (V), coupled, on one `strip`;
+    control.py          Optotune ECC-1C over USB serial (ASCII simple mode),
+                        a focal-power setpoint (+ mock); each write is
+                        recorded as etl_dpt
+    panel.py            Offset (µm) and Setpoint (dpt), coupled, on one `strip`;
                         a `calibration` box (both lent to the Stage tab)
     settings.py         setpoint, the driver's input range (hand-edited) and
                         the linear µm/V calibration (no Qt)

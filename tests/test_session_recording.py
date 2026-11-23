@@ -19,7 +19,7 @@ EXPECTED_STREAMS = [
     "wheel_voltage", "wheel_speed", "wheel_distance",
     "stage_x_um", "stage_y_um", "puffer", "dmd",
     # Path 2: its own camera stream, DMD frames and the ETL setpoint.
-    "voltage_cam_2", "voltage_cam_2_index", "dmd_2", "etl_volts",
+    "voltage_cam_2", "voltage_cam_2_index", "dmd_2", "etl_dpt",
 ]
 PUPIL_FIT_STREAMS = ["pupil_x", "pupil_y", "pupil_major", "pupil_minor",
                      "pupil_angle"]
@@ -29,7 +29,7 @@ PUPIL_THRESHOLD = 57                    # not the default, so a stuck one shows
 CONFIG_ATTRS = ["created", "emulated", "modules", "mouse_id", "cam_exposure_us",
                 "wheel_rate_hz", "pupil_rate_hz", "stage_port", "dmd_device",
                 "puffer_channel", "puffer_duration_s",
-                "cam2_exposure_us", "dmd_2_device", "etl_volts",
+                "cam2_exposure_us", "dmd_2_device", "etl_dpt",
                 # The threshold SETS the radius; without it no reproduction.
                 "pupil_track_threshold", "pupil_track_model"]
 
@@ -151,7 +151,7 @@ def _part_session() -> int:
     mod["dmd"].display()                    # exercise the DMD frame sink
     mod["dmd_2"].load(None)
     mod["dmd_2"].display()
-    mod["etl"].set_volts(1.25)              # a mid-recording setpoint change
+    mod["etl"].set_dpt(1.25)                # a mid-recording setpoint change
 
     pump(app, 2.0)
     for _ in range(10):
@@ -249,9 +249,9 @@ def _part_session() -> int:
 
     # Path 2's ETL: the held setpoint opens the file, then the change made
     # while recording.
-    etl = [float(row["value"]) for row in rows if row["stream"] == "etl_volts"]
+    etl = [float(row["value"]) for row in rows if row["stream"] == "etl_dpt"]
     r.check(len(etl) >= 2 and etl[-1] == 1.25,
-            f"etl_volts: held value at Record, then 1.25 (got {etl})")
+            f"etl_dpt: held value at Record, then 1.25 (got {etl})")
 
     from acqApp.devices.pupil_cam.clip import open_clip
     clip = open_clip(path / f"{stem}_pupil_cam.avi")
