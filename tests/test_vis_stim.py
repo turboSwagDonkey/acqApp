@@ -129,7 +129,7 @@ def check_regions(r: Report) -> None:
 
 def check_tick_driven_map_run(r: Report) -> None:
     """Completes on ticks alone — unlike the grating, no pump()."""
-    from acqApp.devices.vis_stim.control import IDLE, RUNNING, VisStimController
+    from acqApp.devices.vis_stim.control import RUNNING, VisStimController
     from acqApp.devices.vis_stim.regions import N_REGIONS
     from acqApp.devices.vis_stim.settings import (TRIAL_MAP, StimParams,
                                                    VisStimSettings)
@@ -349,7 +349,6 @@ def check_tuning_type_runs(r: Report) -> None:
                   TRIAL_SPATIAL_FREQ: 42, TRIAL_SIZE: 42}
     for kind, seconds in expected_s.items():
         s = VisStimSettings(trial_type=kind)
-        p = s.params
         c = VisStimController(s)
         marks = []                       # (tick, opening)
         ticks = [0]

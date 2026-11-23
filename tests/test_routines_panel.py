@@ -1244,7 +1244,7 @@ def check_step_edits_keep_groups(r: Report, app) -> None:
     with an axis left alone; a failed template delete is said, not raised."""
     from acqApp.routines import panel as panel_mod
     from acqApp.routines.panel import SettingsPanel
-    from acqApp.routines.table import FIELDS, VALUE
+    from acqApp.routines.table import FIELDS
 
     routine = Routine(steps=[Step(kind="wait", label=c) for c in "ABCDE"],
                       groups=[Group(start=1, end=2), Group(start=3, end=4)])

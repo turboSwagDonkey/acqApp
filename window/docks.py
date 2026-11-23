@@ -50,7 +50,8 @@ def _slot(key: str) -> tuple[int, int]:
 
 def _dress(panel: QWidget, key: str) -> None:
     """What every settings panel gets: its accent and aligned grids. Its
-    boxes don't fold: the card does, so one click shows them all."""
+    boxes don't fold: the card (a dock's ⚙ Settings) does, so one click
+    shows them all."""
     panel.setStyleSheet(style.accent_panel(key))
     align_grids(panel)
 
@@ -271,8 +272,8 @@ class DockLayout:
         return m.mini_view() if m is not None else None
 
     def _place_module(self, m) -> None:
-        """Its settings folded under its card: in its own dock over its
-        view, else as a section of General."""
+        """Its own dock (status and ⚙ Settings on the title bar), its host's
+        dock if it rides one that is loaded, else a section of General."""
         if m.panel is not None:
             _dress(m.panel, m.key)
         if self._rides(m) and m.rides_on in self._docks:
@@ -420,8 +421,8 @@ class DockLayout:
         self._sync_sections()
 
     def _sync_sections(self) -> None:
-        """The open section alone, its card on top (a click goes back to
-        the list); none open, every card."""
+        """The open section alone, General's title bar wearing it (◂ back);
+        none open, every card."""
         folds = self._general_folds()
         shown = next((k for k, f in folds.items() if f.is_open()), None)
         for k, f in folds.items():
@@ -440,9 +441,8 @@ class DockLayout:
 
     @staticmethod
     def _dock_body(fold: Fold, view: QWidget | None) -> QWidget:
-        """The view over the fold's card. Open, the Settings take the view's
-        place (card on top) and the dock keeps its size; with no view, the
-        fold fills the dock."""
+        """The view over its shut Settings; open, they take the view's place
+        and the dock keeps its size. With no view, the fold fills the dock."""
         host = QWidget()
         lay = QVBoxLayout(host)
         if view is None:
@@ -569,7 +569,6 @@ class DockLayout:
         dock.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas)
         # Rearranged within the window, never torn out of it or closed.
         dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable)
-        dock.setStyleSheet(style.dock_accent(accent))
         self.addDockWidget(area, dock)
         return dock
 

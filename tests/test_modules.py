@@ -1337,10 +1337,12 @@ def check_friction(r: Report, win) -> None:
 
 def check_pupil_quiet_lut(r: Report, win) -> None:
     """The pupil cam's LUT bar: the Orcas' quiet style, kept upright."""
+    if win._module("pupil_cam") is None:        # run alone (--check)
+        win.set_modules(["pupil_cam", "voltage_cam"])
     hist = win._module("pupil_cam")._hist
     p = hist.item
     r.check(p.orientation == "vertical" and not p.axis.isVisible()
-            and not p.gradient.isVisible() and len(hist.level_labels) == 2,
+            and not p.gradient.isVisible() and len(hist.quiet.labels) == 2,
             "the pupil cam's bar is the same quiet style, upright")
 
 
@@ -1362,7 +1364,7 @@ def check_quiet_lut(r: Report, win) -> None:
     r.check(shown is not None and rough(shown) < rough(raw) / 3,
             f"its histogram is smoothed (step {rough(shown):.1f} vs raw {rough(raw):.1f})")
     item.setLevels(1600, 2400)
-    texts = [t.textItem.toPlainText() for t in cam._hist.level_labels]
+    texts = [t.textItem.toPlainText() for t in cam._hist.quiet.labels]
     r.check(texts == ["1600", "2400"],
             f"the edges read as numbers and follow a drag ({texts})")
 
@@ -1376,8 +1378,8 @@ def check_quiet_lut(r: Report, win) -> None:
         cam._img.setImage(f, autoLevels=False, levels=item.getLevels())
         item.imageChanged()
         return item.vb.viewRange()
-    from acqApp.adapters.base import _LUT_MEMORY
-    warm = _LUT_MEMORY + 2      # the earlier frames' spans age out first
+    from acqApp.adapters.lut import LUT_MEMORY
+    warm = LUT_MEMORY + 2      # the earlier frames' spans age out first
     for i in range(warm):
         refresh(i=i)
     steady = refresh(i=warm)
@@ -1390,19 +1392,19 @@ def check_quiet_lut(r: Report, win) -> None:
     item.vb.setXRange(1700, 1900, padding=0)
     item.vb.sigRangeChangedManually.emit([True, False])
     kept = [refresh(i=i)[0] for i in range(3)]
-    r.check(cam._hist.zoom_is_manual()
+    r.check(cam._hist.quiet.zoomed
             and all(abs(v[0] - 1700) < 1 and abs(v[1] - 1900) < 1 for v in kept),
             f"a hand zoom on the strip stays put ({kept[-1]})")
     item.vb.mouseDoubleClickEvent(SimpleNamespace(accept=lambda: None))
-    r.check(not cam._hist.zoom_is_manual() and item.vb.viewRange()[0] == steady[0],
+    r.check(not cam._hist.quiet.zoomed and item.vb.viewRange()[0] == steady[0],
             f"a double-click fits it again ({item.vb.viewRange()[0]})")
     moved = refresh(offset=4000)
     r.check(moved[0][1] > 5000, f"a real change still refits it ({moved[0]})")
 
-    from acqApp.adapters.base import _settled_levels
+    from acqApp.adapters.lut import settled_levels
     old = (1000.0, 2000.0)
-    r.check(_settled_levels(old, (1020, 1970)) == old
-            and _settled_levels(old, (1000, 2300)) == (1000.0, 2300.0),
+    r.check(settled_levels(old, (1020, 1970)) == old
+            and settled_levels(old, (1000, 2300)) == (1000.0, 2300.0),
             "Auto ignores percentile jitter, follows a real change")
 
 

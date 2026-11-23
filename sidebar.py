@@ -148,13 +148,6 @@ class _Card(QFrame):
         self._lay.setSpacing(8)
         self._lay.addWidget(chip)
         self._lay.addWidget(self.title)
-        self.mini = None
-        self.set_mini(mini)
-
-    def set_mini(self, mini: QWidget | None) -> None:
-        if self.mini is not None:
-            self.mini.setParent(None)
-            self.mini.deleteLater()     # its view polls a module
         self.mini = mini
         if mini is not None:
             self._lay.addWidget(mini, 1)
@@ -195,7 +188,6 @@ class Fold(QWidget):
         self.body = body
         self._label = label
         self._open = False
-        self._card_toggles = card_toggles
         self._setting = f"fold/{key}"
         self.card = _Card(key, label, mini, clickable=card_toggles)
         if not card_toggles:

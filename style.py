@@ -142,19 +142,8 @@ def accent_panel(key: str) -> str:
     )
 
 
-def dock_accent(key: str) -> str:
-    """A dock's title bar: a bold, tinted band in its accent."""
-    c = HEX[key]
-    return (
-        "QDockWidget{font-weight:bold}"
-        f"QDockWidget::title{{background:{_alpha(c, 70)};"
-        f"border:1px solid {c};border-bottom:2px solid {c};"
-        "border-top-left-radius:4px;border-top-right-radius:4px;padding:4px}"
-    )
-
-
 def dock_title(key: str) -> str:
-    """A dock's own title bar (`dock_accent`'s band, as a widget), its
+    """A dock's title bar: a tinted band in its accent, the name bold, its
     Settings button filled in the accent while open."""
     c = HEX[key]
     return (

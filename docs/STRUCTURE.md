@@ -134,6 +134,8 @@ adapters/               one ModuleAdapter per subsystem — tab, plot, worker,
   base.py               ModuleAdapter itself + the two shared widget builders
   dmd.py                DmdModule + Dmd2Module (path 2, paired to voltage_cam_2)
   etl.py
+  lut.py                QuietLut: the camera views' LUT bar, quiet and steady;
+                        Auto's level deadband
   mirror.py             no tab: the operator's Camera/PMT slide switch in the
                         status bar (acqApp can't read what ThorImage set)
   puffer.py

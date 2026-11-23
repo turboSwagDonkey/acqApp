@@ -137,6 +137,7 @@ def probe(module: str, *, ni_device: str | None = None,
 def probe_all(modules, *, ni_device: str | None = None,
               stage_port: str = DEFAULT_STAGE_PORT,
               cam_open: bool = False) -> dict[str, ProbeResult]:
+    """Every module's probe; the rig's "is it there?" check (docs/RIG.md)."""
     # wheel, puffer and the ETL share one NI device: enumerate it once.
     ni_result: ProbeResult | None = None
     out: dict[str, ProbeResult] = {}
