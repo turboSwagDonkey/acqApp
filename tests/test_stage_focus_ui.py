@@ -34,6 +34,10 @@ class FakeCtrl:
         self.calls: list[tuple] = []
         self.boom = boom
 
+    def read_z_um(self) -> float:
+        self.__getattr__("read_z_um")()
+        return 0.0
+
     def __getattr__(self, name):
         def record(*args, **kwargs):
             self.calls.append((name, args, kwargs))

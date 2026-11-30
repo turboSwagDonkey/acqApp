@@ -111,6 +111,13 @@ class StageModule(ModuleAdapter):
         self.panel.settings_changed.connect(self._save)
         self.panel.save_fov_requested.connect(self.save_fov)
         self.panel.fov_preview_requested.connect(self.preview_fov)
+        self.panel.home_shifted.connect(
+            lambda dx, dy, dz, names: self.win.shift_routine_fov_steps(
+                dx, dy, dz, names))
+        # Its steps' targets would shift under it mid-run.
+        self.panel.home_blocked = lambda: (
+            "A routine is running: stop it before setting home or zero."
+            if self.win.routine_running() else "")
         self.panel.set_camera_source(
             lambda: self.win.latest_frame(CAMERA_KEY),
             lambda: self.win.camera_binning(CAMERA_KEY) or 1)

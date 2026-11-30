@@ -290,6 +290,14 @@ class ModuleHost(Protocol):
     def add_routine_fov_step(self, fov: Any, roi: Any) -> None:
         """Make a saved FOV + ROI set (their paths) a routine step."""
 
+    def routine_running(self) -> bool:
+        """A routine is running (Set home waits for it)."""
+
+    def shift_routine_fov_steps(self, dx: float, dy: float, dz: float,
+                                names: list[str]) -> None:
+        """Home / Z zero moved by (dx, dy, dz) µm: the routine's typed
+        positions and steps on these saved FOVs follow."""
+
     def pattern_target(self) -> Any: ...
 
     def led_target(self) -> Any: ...

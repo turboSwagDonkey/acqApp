@@ -208,6 +208,22 @@ class RoutinesModule(RoutineFiles, ModuleAdapter):
         self._status(f'FOV "{fov.name}" and its ROI set added as routine step '
                      f"{row + 1}")
 
+    def is_running(self) -> bool:
+        return self._engine is not None and self._engine.running
+
+    def shift_fov_steps(self, dx: float, dy: float, dz: float,
+                        names: list[str]) -> None:
+        """Home / Z zero moved: the routine's positions follow (Set home waits
+        for a running routine, so the protocol isn't locked here)."""
+        if self.panel is None:
+            return
+        moved, kept = self.panel.shift_fov_steps(dx, dy, dz, names)
+        if moved or kept:
+            left = (f"; {kept} step(s) on older FOVs keep those FOVs' "
+                    f"positions" if kept else "")
+            self._status(f"New home: {moved} routine step position(s) "
+                         f"re-measured{left}")
+
     def _draw_roi(self, fov) -> Path | None:
         """An FOV step's missing ROI set, drawn on the FOV's snapshot (needs
         the DMD for its calibration)."""

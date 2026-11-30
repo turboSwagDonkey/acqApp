@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
 )
 
 from acqApp import style
-from acqApp.widgets import button_row, pairs_grid, spin
+from acqApp.widgets import button_row, mouse_only, pairs_grid, spin
 from acqApp.devices.stage import fov_store
 from acqApp.devices.stage.axes_measure import AxesMeasurement
 from acqApp.devices.stage.cam_axes import camera_jog, describe
@@ -111,6 +111,8 @@ class SettingsPanel(QWidget):
     save_fov_requested = pyqtSignal()
     # A SavedFov, right-clicked on the map; the adapter finds its ROI set.
     fov_preview_requested = pyqtSignal(object)
+    # Home / Z zero moved by (dx, dy, dz) µm; these FOV names were shifted.
+    home_shifted = pyqtSignal(float, float, float, list)
 
     def __init__(self, settings: StageSettings | None = None, parent=None):
         super().__init__(parent)
@@ -137,6 +139,8 @@ class SettingsPanel(QWidget):
         # Set by the adapter: () -> newest camera frame, () -> its binning.
         self._grab_frame = lambda: None
         self._frame_binning = lambda: 1
+        # Set by the adapter: () -> why Set home must wait ("" = it may not).
+        self.home_blocked = lambda: ""
         self._build()
         self.refresh_fovs()
         self._set_cam_axes(self._cam_axes, save=False)
@@ -296,6 +300,10 @@ class SettingsPanel(QWidget):
             ("Drag speed ≤", self._spn_drag),
             steps, per_row=1, gap=12))     # one per line: the column stays narrow
         root.addStretch()
+        # Motion by mouse only (Esc = STOP ALL aside): a focused jog arrow
+        # would otherwise jog on Space.
+        mouse_only(self.view)
+        mouse_only(self)
 
         self._set_controls_enabled(False)
         self._update_frame_status()
@@ -385,6 +393,9 @@ class SettingsPanel(QWidget):
         dlg = CalibrationDialog(self._ctrl, self._s, self)
         self._cal_dialog = dlg
         dlg.changed.connect(self._on_calibration_changed)
+        dlg.blocked = self.home_blocked
+        dlg.z_zero_moved.connect(
+            lambda dz, had: self._shift_fovs(0.0, 0.0, dz, had))
         dlg.exec()
         self._cal_dialog = None
         self._on_calibration_changed()
@@ -394,15 +405,58 @@ class SettingsPanel(QWidget):
         moves the stage."""
         if self._ctrl is None:
             return
+        blocked = self.home_blocked()
+        if blocked:
+            QMessageBox.information(self, "Set home", blocked)
+            return
         if QMessageBox.question(
             self, "Set home",
             "Set the CURRENT position as home (0,0), the centre of the "
             "imaging window?\n\nCentre the stage first: this does NOT move "
-            "it. Soft limits are set to ±½ inch around this point."
+            "it. Soft limits are set to ±½ inch around this point.\n\n"
+            "FOVs saved today and the routine's positions are re-measured "
+            "from the new home, so they stay on the same spots."
         ) != QMessageBox.StandardButton.Yes:
             return
-        if self._call("Could not set home", lambda c: c.set_center_here()):
+        had = self._s.x.origin_set and self._s.y.origin_set
+        old: list[tuple[float, float]] = []
+
+        def _go(c) -> None:
+            old.append(c.read_xy_um())      # "here" in the old frame = the shift
+            c.set_center_here()
+
+        if self._call("Could not set home", _go):
             self._on_calibration_changed()
+            self._shift_fovs(*old[0], 0.0, had)
+
+    def _shift_fovs(self, dx: float, dy: float, dz: float,
+                    had_origin: bool) -> None:
+        """Home / Z zero moved by (dx, dy, dz): today's FOVs, the active one
+        and the routine's positions follow, so each stays on its spot."""
+        if not had_origin:
+            # No old home (never set, or dropped by a re-frame): nothing to
+            # measure the move by, so carrying positions over would be a guess.
+            if fov_store.list_today():
+                QMessageBox.warning(
+                    self, "Stage", "There was no home before, so today's "
+                    "saved FOVs could not be carried over to the new one: "
+                    "re-save them before going to them.")
+            return
+        if dx == 0.0 and dy == 0.0 and dz == 0.0:
+            return
+        act = self._active_fov
+        if act is not None:
+            self._active_fov = act._replace(
+                x_um=act.x_um - dx, y_um=act.y_um - dy,
+                z_um=None if act.z_um is None else act.z_um - dz)
+        names, failed = fov_store.shift_today(dx, dy, dz)
+        self.refresh_fovs()
+        self.home_shifted.emit(dx, dy, dz, names)
+        if failed:
+            QMessageBox.warning(
+                self, "Stage", "The new home is set, but these saved FOVs "
+                f"could not be updated: {', '.join(failed)}. Their positions "
+                "are from the old home: re-save them before going to them.")
 
     def _on_calibration_changed(self) -> None:
         """Calibration was rewritten (or a frame run started/ended) — re-sync."""

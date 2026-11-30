@@ -256,6 +256,8 @@ def main() -> int:
         def routine_arming_trigger(self, on): ...
         def set_camera_burst(self, key, n): return None
         def add_routine_fov_step(self, fov, roi): return None
+        def routine_running(self): return False
+        def shift_routine_fov_steps(self, dx, dy, dz, names): return None
         def camera_burst_frames(self, key): return None
         def rearm_camera_trigger(self, key): return None
         def arm_camera_with_next_file(self, key): return None

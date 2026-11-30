@@ -86,6 +86,34 @@ def load(path: str | Path) -> SavedFov:
         image_path=img if img.is_file() else None)
 
 
+def shift_today(dx_um: float = 0.0, dy_um: float = 0.0,
+                dz_um: float = 0.0) -> tuple[list[str], list[str]]:
+    """Home (or Z's zero) moved by (dx, dy, dz) in the old frame: every FOV
+    saved today follows, so each stays on its physical spot. "Today", not
+    `session/`: that folder is archived on each app start, mid-session.
+    Older FOVs keep theirs (relative to their own mount's home).
+    -> (names rewritten, names that failed)."""
+    done, failed = [], []
+    for fov in list_today():
+        try:
+            data = json.loads(fov.path.read_text(encoding="utf-8"))
+            data["x_um"], data["y_um"] = fov.x_um - dx_um, fov.y_um - dy_um
+            if fov.z_um is not None:
+                data["z_um"] = fov.z_um - dz_um
+            fov.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            done.append(fov.name)
+        except (OSError, ValueError):
+            failed.append(fov.name)
+    return done, failed
+
+
+def list_today() -> list[SavedFov]:
+    """FOVs saved today, this run's and earlier runs' (now archived)."""
+    today = datetime.now().date().isoformat()
+    return [f for f in list_session() + list_archive()
+            if f.saved_at.startswith(today)]
+
+
 def list_session() -> list[SavedFov]:
     _rotate_once()
     return list_folder(SESSION_DIR)

@@ -384,6 +384,28 @@ class SettingsPanel(QWidget):
         self._list_edited(row)
         return row
 
+    def shift_fov_steps(self, dx: float, dy: float, dz: float,
+                        names: list[str]) -> tuple[int, int]:
+        """Home / Z zero moved by (dx, dy, dz): typed positions and steps on
+        one of these (shifted) saved FOVs follow, so each stays on its spot.
+        A step on an older FOV keeps that FOV's numbers. -> (steps shifted,
+        steps with a position left as they were)."""
+        moved = kept = 0
+        for s in self._routine.steps:
+            xyz = (s.x_um, s.y_um, s.z_um)
+            if xyz == (None, None, None):
+                continue
+            if s.fov and s.fov not in names:
+                kept += 1
+                continue
+            s.x_um, s.y_um, s.z_um = (None if v is None else v - d
+                                      for v, d in zip(xyz, (dx, dy, dz)))
+            moved += 1
+        if moved:
+            self._reload_table()
+            self._emit()
+        return moved, kept
+
     def _new_fov_step(self) -> Step:
         r = self._routine
         return Step(kind="fov", length=r.capture_length, unit=r.capture_unit,

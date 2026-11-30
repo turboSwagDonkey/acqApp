@@ -6,12 +6,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import QSize
+from PyQt6.QtCore import QSize, Qt
 from PyQt6.QtGui import QIcon, QPixmap
 from PyQt6.QtWidgets import QMessageBox
 
 from acqApp.devices.stage import fov_store
-from acqApp.widgets import SessionPicker
+from acqApp.widgets import SessionPicker, mouse_only
 
 _THUMB = QSize(64, 64)
 
@@ -31,6 +31,14 @@ class FovPicker(SessionPicker):
                        "today's spot.",
             icon_size=_THUMB)
         self.fov: fov_store.SavedFov | None = None
+        mouse_only(self)
+
+    def keyPressEvent(self, event) -> None:
+        # Choosing is a stage move (Go to FOV): double-click or OK, not Enter.
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def row(self, rec) -> tuple[str, QIcon | None]:
         z_txt = "" if rec.z_um is None else f", {rec.z_um:.0f}"

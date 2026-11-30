@@ -1592,6 +1592,28 @@ def check_fov_step_table(r: Report, roi_a: Path) -> None:
             "clearing ROI leaves the step unlit")
 
 
+def check_home_shift_steps(r: Report) -> None:
+    """A new home / Z zero moves typed positions and steps on the shifted
+    FOVs with them; a step on an older FOV keeps that FOV's numbers."""
+    from acqApp.routines.panel import SettingsPanel
+    panel = SettingsPanel(Routine(steps=[
+        Step(kind="fov", fov="cellA_fov", x_um=10.0, y_um=20.0, z_um=5.0),
+        Step(kind="move", fov="cellA_fov", x_um=10.0, y_um=None),
+        Step(kind="move", x_um=7.0, y_um=8.0),                 # typed
+        Step(kind="fov", fov="old_fov", x_um=1.0, y_um=1.0),   # not shifted
+        Step(kind="puff")]))
+    moved, kept = panel.shift_fov_steps(30.0, -5.0, 2.0, ["cellA_fov"])
+    s = panel.settings.steps
+    r.check((s[0].x_um, s[0].y_um, s[0].z_um) == (-20.0, 25.0, 3.0)
+            and (s[1].x_um, s[1].y_um, s[1].z_um) == (-20.0, None, None),
+            f"steps on a shifted FOV follow it; blanks stay blank "
+            f"({[(t.x_um, t.y_um, t.z_um) for t in s[:2]]})")
+    r.check((s[2].x_um, s[2].y_um) == (-23.0, 13.0),
+            f"typed positions follow too ({(s[2].x_um, s[2].y_um)})")
+    r.check((s[3].x_um, s[3].y_um) == (1.0, 1.0) and (moved, kept) == (3, 1),
+            f"a step on an older FOV keeps its numbers ({moved}, {kept})")
+
+
 def _part_pairing() -> int:
     r = Report("pairing")
     state = isolate_user_state()
@@ -1613,6 +1635,7 @@ def _part_pairing() -> int:
 
         check_fov_step_pick(r, fov_a, roi_a, orphan)
         check_fov_step_table(r, roi_a)
+        check_home_shift_steps(r)
         app.processEvents()
     finally:
         shutil.rmtree(state, ignore_errors=True)

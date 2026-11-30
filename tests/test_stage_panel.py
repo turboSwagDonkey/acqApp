@@ -50,6 +50,11 @@ class FakeCtrl:
     def __init__(self, boom: bool = False) -> None:
         self.calls: list[tuple] = []
         self.boom = boom
+        self.xy = (0.0, 0.0)
+
+    def read_xy_um(self):
+        self.__getattr__("read_xy_um")()
+        return self.xy
 
     def __getattr__(self, name):
         def record(*args):
@@ -374,6 +379,175 @@ def check_map_mouse(r: Report) -> None:
     r.check(got and abs(got[-1][0] + 300.0) < 0.01,      # via whole counts
             f"control: soft limits narrower than the drag still clamp it "
             f"({got[-1:]})")
+
+
+def check_map_no_stray_moves(r: Report) -> None:
+    """A click beside the dot (a FOV square under it) moves nothing; a drag
+    keeps its grab offset; a lost release can't turn hovering into motion."""
+    from PyQt6.QtCore import QEvent, QPoint, QPointF
+    from PyQt6.QtGui import QMouseEvent
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QApplication
+    p = _framed(_panel(FakeCtrl()))
+    m = p._map
+    m.resize(400, 400)
+    p.set_readout(0.0, 0.0)
+    got: list[tuple] = []
+    m.drag_moved.connect(lambda x, y: got.append((x, y)))
+    dot = m._frame().to_px(0.0, 0.0).toPoint()
+    left = Qt.MouseButton.LeftButton
+
+    QTest.mousePress(m, left, pos=dot + QPoint(10, 0))
+    QTest.mouseMove(m, dot + QPoint(11, 0))
+    QTest.mouseRelease(m, left, pos=dot + QPoint(11, 0))
+    r.check(got == [], f"a click beside the dot with 1 px jitter moves "
+                       f"nothing ({got})")
+
+    QTest.mousePress(m, left, pos=dot + QPoint(10, 0))
+    QTest.mouseMove(m, dot + QPoint(10, 0) + QPoint(0, -40))
+    QTest.mouseRelease(m, left, pos=dot + QPoint(10, 0) + QPoint(0, -40))
+    r.check(len(got) == 1 and abs(got[0][0]) < 1.0 and got[0][1] > 0,
+            f"a drag moves by the hand's motion, not to the cursor ({got})")
+
+    got.clear()
+    QTest.mousePress(m, left, pos=dot)          # its release goes elsewhere
+    for dx in (50, 100):
+        pt = QPointF(dot + QPoint(dx, 0))
+        QApplication.sendEvent(m, QMouseEvent(
+            QEvent.Type.MouseMove, pt, m.mapToGlobal(pt),
+            Qt.MouseButton.NoButton, Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier))
+    r.check(got == [] and not m.dragging,
+            f"after a lost release, hovering ends the drag, moves nothing "
+            f"({got})")
+
+
+def check_mouse_only(r: Report) -> None:
+    """No stage motion from the keyboard (Esc = STOP ALL aside): buttons take
+    no focus, Enter in the picker chooses nothing."""
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QPushButton
+
+    from acqApp.devices.stage.fov_picker import FovPicker
+    c = FakeCtrl()
+    p = _framed(_panel(c))
+    btns = p.view.findChildren(QPushButton) + p.findChildren(QPushButton)
+    focusable = [b.text() for b in btns
+                 if b.focusPolicy() != Qt.FocusPolicy.NoFocus]
+    # Keys reach only the focused widget; QTest.keyClick would bypass that.
+    r.check(btns and not focusable,
+            f"no stage button takes keyboard focus, so no Space/Enter "
+            f"({focusable})")
+    arrow = next(b for b in btns if b.text() == "→")
+    n = len(c.calls)
+    arrow.click()
+    r.check(len(c.calls) > n, "control: clicking a jog arrow still jogs")
+
+    from acqApp.devices.stage import fov_store
+    fov_store.save("keys_fov", 0.0, 0.0)
+    dlg = FovPicker()
+    picked: list = []
+    dlg.chose = picked.append
+    dlg.show()
+    dlg._list.setCurrentRow(0)
+    QTest.keyClick(dlg._list, Qt.Key.Key_Return)
+    r.check(picked == [], "Enter in the FOV picker chooses nothing")
+    dlg._accept_selected()
+    r.check(len(picked) == 1, "control: OK chooses the selected FOV")
+    dlg.close()
+
+
+def check_home_shifts_fovs(r: Report) -> None:
+    """Set home / Set Z = 0 re-measure today's FOVs (this run's and earlier
+    runs' archived ones) and the active one from the new origin, so each
+    stays on its spot; older FOVs keep theirs; a running routine waits."""
+    import json
+    from datetime import datetime, timedelta
+
+    from acqApp.devices.stage import fov_store
+    from acqApp.devices.stage.calibration_dialog import CalibrationDialog
+    global _ANSWER
+    for f in fov_store.list_session() + fov_store.list_archive():
+        f.path.unlink()
+    fov_store.save("a_fov", 100.0, 50.0, z_um=7.0)
+    fov_store.save("b_fov", -20.0, 0.0)
+    now = datetime.now()
+    for name, when in (("earlier_fov", now),        # today, before a restart
+                       ("old_fov", now - timedelta(days=1))):
+        (fov_store.ARCHIVE_DIR / f"{name}{fov_store.SUFFIX}").write_text(
+            json.dumps({"name": name, "x_um": 10.0, "y_um": 10.0, "z_um": 1.0,
+                        "saved_at": when.isoformat(timespec="seconds")}),
+            encoding="utf-8")
+    c = FakeCtrl()
+    p = _framed(_panel(c))
+    p.refresh_fovs()
+    got: list = []
+    p.home_shifted.connect(lambda *a: got.append(a))
+    p._active_fov = fov_store.list_session()[0]
+
+    def pos() -> dict:
+        return {f.name: (f.x_um, f.y_um, f.z_um)
+                for f in fov_store.list_session() + fov_store.list_archive()}
+
+    p.home_blocked = lambda: "A routine is running."
+    INFOS.clear()
+    c.calls.clear()
+    p._set_home_here()
+    r.check(INFOS and not c.calls, "Set home waits for a running routine")
+    p.home_blocked = lambda: ""
+
+    c.xy = (30.0, 20.0)
+    _ANSWER = QMessageBox.StandardButton.Yes
+    p._set_home_here()
+    r.check(pos() == {"a_fov": (70.0, 30.0, 7.0), "b_fov": (-50.0, -20.0, None),
+                      "earlier_fov": (-20.0, -10.0, 1.0),
+                      "old_fov": (10.0, 10.0, 1.0)},
+            f"today's FOVs, archived ones too, are re-measured from the new "
+            f"home, Z kept; yesterday's stay ({pos()})")
+    r.check([f[1:] for f in p._map._fovs] == [(70.0, 30.0), (-50.0, -20.0)]
+            and (p._active_fov.x_um, p._active_fov.y_um) == (70.0, 30.0),
+            "the map and the active FOV follow")
+    r.check(len(got) == 1 and got[0][:3] == (30.0, 20.0, 0.0)
+            and sorted(got[0][3]) == ["a_fov", "b_fov", "earlier_fov"],
+            f"routines are told which FOVs moved, and by how much ({got})")
+    got.clear()
+    c.xy = (0.0, 0.0)
+    p._set_home_here()
+    r.check(got == [], "control: home set where it already was shifts nothing")
+
+    p._shift_fovs(0.0, 0.0, 3.0, True)              # what Set Z = 0 sends
+    r.check(pos()["a_fov"] == (70.0, 30.0, 4.0)
+            and pos()["b_fov"] == (-50.0, -20.0, None)
+            and p._active_fov.z_um == 4.0,
+            f"a new Z zero moves today's FOV planes, X/Y and blank Z kept "
+            f"({pos()})")
+
+    WARNINGS.clear()
+    got.clear()
+    before = pos()
+    p._s.x.origin_set = False                       # e.g. dropped by a re-frame
+    c.xy = (500.0, 500.0)
+    p._set_home_here()
+    r.check(pos() == before and not got and WARNINGS,
+            "with no home before, nothing is shifted by a guess, and it says so")
+    p._s.x.origin_set = True
+
+    from dataclasses import replace
+    s_z = replace(p._s, z=p._s.z or replace(p._s.x, index=2, name="Z"))
+    if s_z.has_z:
+        dlg = CalibrationDialog(c, s_z)
+        moved: list = []
+        dlg.z_zero_moved.connect(lambda dz, had: moved.append((dz, had)))
+        c.read_z_um = lambda: 12.5
+        s_z.z.origin_set = True
+        dlg._set_zero_z_here()
+        r.check(moved == [(12.5, True)],
+                f"Set Z = 0 reports Z's old reading as the shift ({moved})")
+        dlg.blocked = lambda: "A routine is running."
+        moved.clear()
+        dlg._set_zero_z_here()
+        r.check(not moved, "…and waits for a running routine")
+        dlg.deleteLater()
 
 
 def check_fovs_on_map(r: Report) -> None:
@@ -831,6 +1005,9 @@ def main() -> int:
     check_drag_speed_cap(r)
     check_drag_gating(r)
     check_map_mouse(r)
+    check_map_no_stray_moves(r)
+    check_mouse_only(r)
+    check_home_shifts_fovs(r)
     check_fovs_on_map(r)
     check_cam_axes(r)
     check_measure_gating(r)

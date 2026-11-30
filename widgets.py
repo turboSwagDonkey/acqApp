@@ -744,6 +744,15 @@ class HoldToCheck(QPushButton):
         p.end()
 
 
+def mouse_only(root: QWidget) -> None:
+    """Buttons under `root` can't be pressed from the keyboard: no focus (so
+    no Space), no Enter default. For controls that move hardware."""
+    for b in root.findChildren(QPushButton):
+        b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        b.setAutoDefault(False)
+        b.setDefault(False)
+
+
 def button_row(*left, right=()) -> QHBoxLayout:
     """Buttons at their natural width, ROW_GAP apart, kept left; `right` ones
     pushed to the far edge. A None in `left` is a group break (2×ROW_GAP); a

@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import (
 from acqApp import style
 from acqApp.acq.worker import PullWorker
 from acqApp.devices.stage.settings import _BAD, StageSettings, config_path
+from acqApp.widgets import mouse_only
 
 
 class _FrameWorker(PullWorker):
@@ -38,11 +39,14 @@ class CalibrationDialog(QDialog):
     """Everything that rewrites the saved calibration: rare, hard to undo, and
     kept off the main panel."""
     changed = pyqtSignal()          # calibration was rewritten
+    # Z's zero moved by dz µm (old frame); whether Z had a zero before.
+    z_zero_moved = pyqtSignal(float, bool)
 
     def __init__(self, controller, settings: StageSettings, parent=None):
         super().__init__(parent)
         self._ctrl = controller
         self._s = settings
+        self.blocked = lambda: ""       # -> why Set Z = 0 must wait ("" = go)
         self._worker: _FrameWorker | None = None
         self.setWindowTitle("Stage calibration")
         self.setModal(True)
@@ -97,6 +101,7 @@ class CalibrationDialog(QDialog):
         self._btn_close.clicked.connect(self.accept)
         row.addWidget(self._btn_close)
         lay.addLayout(row)
+        mouse_only(self)        # a limit seek is never one stray Enter away
 
     def _stop_all(self) -> None:
         # Into the label, not a modal — the stage may be mid-move into a limit.
@@ -113,6 +118,9 @@ class CalibrationDialog(QDialog):
         if event.key() == Qt.Key.Key_Escape:
             self._stop_all()
             event.accept()
+            return
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            event.accept()      # no default button: motion is mouse-only
             return
         super().keyPressEvent(event)
 
@@ -247,15 +255,23 @@ class CalibrationDialog(QDialog):
         if self._ctrl is None:
             return
         z = self._s.z
+        blocked = self.blocked()
+        if blocked:
+            QMessageBox.information(self, f"Set {z.name} = 0", blocked)
+            return
         if QMessageBox.question(
             self, f"Set {z.name} = 0",
             f"Set the CURRENT {z.name} position as its zero?\n\n"
             "Get the sample in focus first — this does NOT move the stage. "
             "Soft limits will be set to ±half the stage's rated travel "
-            "around this point."
+            f"around this point.\n\nFOVs saved today and the routine's "
+            f"{z.name} positions are re-measured from the new zero, so they "
+            "stay on the same planes."
         ) != QMessageBox.StandardButton.Yes:
             return
+        had = z.origin_set
         try:
+            old = self._ctrl.read_z_um()    # "here" in the old frame = the shift
             self._ctrl.set_z_zero_here()
         except Exception as e:
             QMessageBox.warning(self, "Stage", f"Could not set {z.name} zero: {e}")
@@ -263,6 +279,7 @@ class CalibrationDialog(QDialog):
         self._lbl_progress.setText(f"{z.name} zero set here.")
         self._update_status()
         self.changed.emit()
+        self.z_zero_moved.emit(float(old), had)
 
     def _reestablish_frame_z(self) -> None:
         if self._ctrl is None or self._worker is not None:

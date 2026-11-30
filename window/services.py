@@ -168,6 +168,13 @@ class WindowServices:
     def add_routine_fov_step(self, fov: Path, roi: Path) -> None:
         self._call("routines", "add_fov_step", fov, roi)
 
+    def routine_running(self) -> bool:
+        return bool(self._call("routines", "is_running", default=False))
+
+    def shift_routine_fov_steps(self, dx: float, dy: float, dz: float,
+                                names: list[str]) -> None:
+        self._call("routines", "shift_fov_steps", dx, dy, dz, names)
+
     def camera_burst_frames(self, key: str) -> int | None:
         return self._call(key, "burst_frames_done")
 

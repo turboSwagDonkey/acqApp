@@ -12,7 +12,7 @@ import math
 
 from PyQt6.QtCore import QPoint, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPolygonF
-from PyQt6.QtWidgets import QSizePolicy, QWidget
+from PyQt6.QtWidgets import QApplication, QSizePolicy, QWidget
 
 from acqApp import style
 
@@ -135,6 +135,8 @@ class StageMap(_TravelWidget):
         self._draggable = False
         self._dragging = False
         self._held_view = None          # `_view()` frozen while dragging
+        self._grab_offset = QPointF()   # press point minus the grabbed dot's
+        self._press_pt: QPointF | None = None   # until the drag distance is passed
 
         self.setMinimumSize(200, 200)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -183,16 +185,20 @@ class StageMap(_TravelWidget):
         return self._dragging
 
     # ── mouse (drag the position) ───────────────────────────────────────────
-    def _near_dot(self, pt: QPointF) -> bool:
+    def _grabbed_px(self, pt: QPointF) -> QPointF | None:
+        """The dot (position, else chase target) within grab range of `pt`."""
         xf = self._frame()
         if xf is None or self._pos is None:
-            return False
+            return None
         grabbable = [self._pos] + ([self._target] if self._target else [])
         for xy in grabbable:
             c = xf.to_px(*xy)
             if (c.x() - pt.x()) ** 2 + (c.y() - pt.y()) ** 2 <= self._GRAB_PX ** 2:
-                return True
-        return False
+                return c
+        return None
+
+    def _near_dot(self, pt: QPointF) -> bool:
+        return self._grabbed_px(pt) is not None
 
     def fov_at(self, pt: QPointF) -> int | None:
         """Index of the nearest FOV square within grab range of `pt`."""
@@ -224,18 +230,33 @@ class StageMap(_TravelWidget):
         self.drag_moved.emit(min(max(x_um, x0), x1), min(max(y_um, y0), y1))
 
     def mousePressEvent(self, event) -> None:
-        if (self._draggable and event.button() == Qt.MouseButton.LeftButton
-                and self._near_dot(event.position())):
+        grab = (self._grabbed_px(event.position()) if self._draggable
+                and event.button() == Qt.MouseButton.LeftButton else None)
+        if grab is not None:
             self._held_view = self._view()
             self._dragging = True
+            # Relative to the dot: a press beside it must not move the stage.
+            self._grab_offset = event.position() - grab
+            self._press_pt = event.position()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
             return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
-        if self._dragging:
-            self._emit_drag(event.position())
+        if self._dragging and not event.buttons() & Qt.MouseButton.LeftButton:
+            # The release went elsewhere (a menu/dialog took the mouse): with
+            # tracking on, hovering would otherwise keep driving the stage.
+            self.cancel_drag()
+            self.update()
+        elif self._dragging:
+            pt = event.position()
+            if self._press_pt is not None:      # a click's jitter is no drag
+                if ((pt - self._press_pt).manhattanLength()
+                        < QApplication.startDragDistance()):
+                    return
+                self._press_pt = None
+            self._emit_drag(pt - self._grab_offset)
         elif self._draggable:
             if self._near_dot(event.position()):
                 self.setCursor(Qt.CursorShape.OpenHandCursor)
