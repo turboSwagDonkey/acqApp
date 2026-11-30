@@ -91,11 +91,11 @@ class SessionControl:
             self._btn_run.setChecked(False)
         self.status(f"Live view failed — {where}: {type(e).__name__}: {e}")
 
-    def _guarded(self, m, method: str) -> None:
+    def _guarded(self, m, method: str, *args) -> None:
         """Guarded: one raise would strand every later module running or open
         (and, via closeEvent, skip the DCAM close)."""
         try:
-            getattr(m, method)()
+            getattr(m, method)(*args)
         except Exception as e:
             self.status(f"{m.key}: {method} failed ({type(e).__name__}: {e})")
             print(f"[main] {m.key}.{method}() raised: {type(e).__name__}: {e}")
@@ -304,7 +304,11 @@ class SessionControl:
             "mouse_id": sc.mouse_id,
         }
         for m in self._modules:
-            metadata.update(m.metadata())
+            try:        # a slot: one module's raise must not stop the recording
+                metadata.update(m.metadata())
+            except Exception as e:      # noqa: BLE001
+                self.status(f"{m.key}: settings not recorded ({type(e).__name__}: {e})")
+                print(f"[main] {m.key}.metadata() raised: {type(e).__name__}: {e}")
 
         # A folder per recording; a module may ask for its own image format
         # (the pupil camera's .avi), else TIFF.
@@ -321,7 +325,10 @@ class SessionControl:
             return
         if ctx is not None and ctx[2] is not None:
             # Raw coordinates: "FOVcustom" in the name alone loses them.
-            write_routine_fov_sidecar(path, *ctx[2])
+            try:        # the recorder is running: a raise here would orphan it
+                write_routine_fov_sidecar(path, *ctx[2])
+            except OSError as e:
+                print(f"[main] FOV sidecar not written for {path.name}: {e}")
         self._recorder = rec
         self._rec_path = path
         self._offer_last_recording(None)    # a new one is under way
@@ -332,7 +339,7 @@ class SessionControl:
         self._rec_warn = None
 
         for m in self._modules:
-            m.attach_sink(self._recorder)
+            self._guarded(m, "attach_sink", self._recorder)
 
         self._btn_rec.setText("■ Stop rec")
         self._modules_action.setEnabled(False)
@@ -344,7 +351,7 @@ class SessionControl:
         self._modules_action.setEnabled(True)
         self._modules_action.setToolTip(MODULES_TIP)
         for m in self._modules:
-            m.detach_sink()
+            self._guarded(m, "detach_sink")
         rec = self._recorder
         saved = self.recording_path()       # before the recorder is dropped
         self._recorder = None
@@ -362,15 +369,21 @@ class SessionControl:
                     d.update(m.final_metadata())
                 return d
 
-            remaining = rec.stop(final_metadata=final)
-            lost = rec.drop_count + rec.late_count + remaining
-            msg = f"Recording stopped (dropped {rec.drop_count} samples while running"
-            for n, what in ((rec.late_count, "late"), (remaining, "un-drained")):
-                if n:
-                    msg += f", {n} {what}"
-            msg += ")"
-            if lost:
-                msg += "  — see the file's recorder_* attributes"
+            try:
+                remaining = rec.stop(final_metadata=final)
+            except Exception as e:      # noqa: BLE001 — a file failed to close (disk full)
+                # A slot: an escape aborts the app and skips the session stop.
+                print(f"[main] recording close raised: {type(e).__name__}: {e}")
+                msg = f"Recording stopped, but a file failed to close ({type(e).__name__}: {e})"
+            else:
+                lost = rec.drop_count + rec.late_count + remaining
+                msg = f"Recording stopped (dropped {rec.drop_count} samples while running"
+                for n, what in ((rec.late_count, "late"), (remaining, "un-drained")):
+                    if n:
+                        msg += f", {n} {what}"
+                msg += ")"
+                if lost:
+                    msg += "  — see the file's recorder_* attributes"
             if saved is not None:
                 msg += f" · saved to {saved.name}"
             self.status(msg)

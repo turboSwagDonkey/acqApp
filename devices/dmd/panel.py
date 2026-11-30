@@ -225,17 +225,22 @@ class SettingsPanel(QWidget):
         root.setSpacing(6)
         root.addWidget(self._lbl_warn)
         # First in Settings: it chooses what the preview and the switch show.
+        # A titled box, as every other tab's settings.
+        display = QGroupBox("Display")
+        dv = QVBoxLayout(display)
+        dv.setSpacing(6)
         show = QHBoxLayout()
         show.setSpacing(6)
         show.addWidget(QLabel("Show:"))
         show.addWidget(self._modes)
         show.addStretch(1)
-        root.addLayout(show)
-        root.addWidget(self._lbl_showing)
+        dv.addLayout(show)
+        dv.addWidget(self._lbl_showing)
         self._image = self._build_image()
         self._roi = self._build_rois()
-        root.addWidget(self._image)
-        root.addWidget(self._roi)
+        dv.addWidget(self._image)
+        dv.addWidget(self._roi)
+        root.addWidget(display)
         root.addWidget(self._build_output())
         root.addStretch(1)
 
@@ -284,7 +289,7 @@ class SettingsPanel(QWidget):
         btn_reset_geom = QPushButton("Reset")
         btn_reset_geom.setToolTip("Scale 100 %, rotation 0°, offsets (0, 0); "
                                   "Fit and Invert off.")
-        btn_reset_geom.clicked.connect(self._reset_geometry)
+        btn_reset_geom.clicked.connect(self._confirm_reset_geometry)
 
         self._chk_nudge = pill(
             "Keyboard nudging", "dmd",
@@ -522,6 +527,16 @@ class SettingsPanel(QWidget):
         if not spn.isEnabled():
             return
         spn.setValue(spn.value() + delta)
+
+    def _confirm_reset_geometry(self) -> None:
+        """Asks: it throws away a hand alignment."""
+        if QMessageBox.question(
+                self, "Reset pattern geometry",
+                "Reset scale, rotation and offsets (and turn Fit and Invert "
+                "off)? The current alignment is lost.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self._reset_geometry()
 
     def _reset_geometry(self) -> None:
         self._spn_scale.setValue(100.0)

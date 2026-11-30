@@ -11,11 +11,11 @@ from dataclasses import replace
 
 from PyQt6.QtCore import QSignalBlocker, Qt, pyqtSignal
 from PyQt6.QtGui import QKeySequence, QShortcut
-from PyQt6.QtWidgets import (QFormLayout, QGridLayout, QGroupBox, QLabel,
-                             QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (QGridLayout, QGroupBox, QLabel, QVBoxLayout,
+                             QWidget)
 
 from acqApp import style
-from acqApp.widgets import sections_help, spin
+from acqApp.widgets import pairs_grid, sections_help, spin
 
 from acqApp.devices.etl.settings import EtlSettings
 
@@ -98,11 +98,10 @@ class SettingsPanel(QWidget):
         # Its own accent: lent to the Stage's Settings, it keeps the ETL's look.
         self.calibration = QGroupBox("ETL calibration")
         self.calibration.setStyleSheet(style.accent_panel("etl"))
-        al = QFormLayout(self.calibration)
-        al.setSpacing(4)
-        al.addRow("Co-focal at:", self._spn_cofocal)
-        al.addRow("Gain:", self._spn_gain)
-        al.addRow("Range:", self._lbl_range)
+        QVBoxLayout(self.calibration).addLayout(pairs_grid(
+            ("Co-focal at:", self._spn_cofocal),
+            ("Gain:", self._spn_gain),
+            ("Range:", self._lbl_range)))
 
         # valueChanged: arrow-key nudges never "finish" editing.
         self._spn_v.valueChanged.connect(self._on_dpt)

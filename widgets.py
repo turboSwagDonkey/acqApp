@@ -12,6 +12,7 @@ from PyQt6.QtCore import (QElapsedTimer, QEvent, QObject, QPropertyAnimation,
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
 from PyQt6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QCheckBox,
                              QComboBox, QDialog, QDialogButtonBox,
+                             QAbstractScrollArea, QApplication,
                              QDoubleSpinBox, QFileDialog, QFormLayout,
                              QGridLayout, QGroupBox, QHBoxLayout, QLabel,
                              QLayout, QListWidget, QListWidgetItem,
@@ -40,6 +41,21 @@ def compact(w: QWidget, chars: int | None = None) -> QWidget:
     w.setSizePolicy(QSizePolicy.Policy.Fixed, w.sizePolicy().verticalPolicy())
     if chars:
         w.setFixedWidth(w.fontMetrics().horizontalAdvance("0" * chars) + 16)
+    return w
+
+
+def fill_width(w: QWidget) -> QWidget:
+    """A labelled settings input spans its column, so the boxes reach the tab's
+    edge and narrow with it. A combo's long names clip in the box rather than
+    widen the dock; its list still shows them whole."""
+    w.setSizePolicy(QSizePolicy.Policy.Expanding, w.sizePolicy().verticalPolicy())
+    w.setMinimumWidth(0)
+    w.setMaximumWidth(16777215)         # QWIDGETSIZE_MAX: undo an earlier cap
+    if isinstance(w, QComboBox):
+        w.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        w.setMinimumContentsLength(8)
+        w.view().setMinimumWidth(w.view().sizeHintForColumn(0) + 24)
     return w
 
 
@@ -92,16 +108,21 @@ def hrow(*items) -> QHBoxLayout:
 
 class ElidedLabel(QLabel):
     """One line that never widens its panel: a long path is cut in the middle
-    to fit, and the full text is the tooltip."""
+    to fit (`mode`: ElideRight for a status), and the full text is the tooltip."""
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None,
+                 mode: Qt.TextElideMode = Qt.TextElideMode.ElideMiddle) -> None:
         super().__init__(parent)
         self._full = ""
+        self._keep = ""
+        self._mode = mode
         self.setSizePolicy(QSizePolicy.Policy.Ignored,
                            QSizePolicy.Policy.Preferred)
 
-    def set_full_text(self, text: str) -> None:
+    def set_full_text(self, text: str, keep: str = "") -> None:
+        """`keep`: a prefix of `text` never elided (a status's "⚠ ")."""
         self._full = text
+        self._keep = keep if text.startswith(keep) else ""
         self.setToolTip(text)
         self._elide()
 
@@ -113,8 +134,9 @@ class ElidedLabel(QLabel):
         self._elide()
 
     def _elide(self) -> None:
-        self.setText(self.fontMetrics().elidedText(
-            self._full, Qt.TextElideMode.ElideMiddle, max(self.width(), 1)))
+        fm, keep = self.fontMetrics(), self._keep
+        room = max(self.width() - fm.horizontalAdvance(keep), 1)
+        self.setText(keep + fm.elidedText(self._full[len(keep):], self._mode, room))
 
 
 class _EnabledMirror(QObject):
@@ -170,8 +192,8 @@ def pairs_grid(*rows, per_row: int | None = None,
     take the item's whole width; a None widget leaves it empty; a QLayout is
     nested. `gap` is the space between items; `per_row` wraps a row after that
     many items, keeping the columns lined up (a narrow host). In a column the
-    labels share one width, and the inputs and the check boxes/buttons share
-    the item's width: inputs widen to match a check box above them. A label
+    labels share one width, and labelled spin boxes and combos fill the rest
+    of the item (`fill_width`), the item columns sharing the spare width. A label
     shows its input's tooltip, so hovering either explains the control."""
     if per_row:
         n = 2 * per_row
@@ -218,6 +240,9 @@ def pairs_grid(*rows, per_row: int | None = None,
                 grows = True
             elif label is not None and isinstance(
                     w, (QAbstractSpinBox, QComboBox)):
+                fill_width(w)
+                g.setColumnStretch(col, 1)
+                grows = True
                 cols[k]["inp"].append(w)
             elif isinstance(w, QAbstractButton):
                 cols[k]["btn"].append(w)
@@ -227,12 +252,9 @@ def pairs_grid(*rows, per_row: int | None = None,
         if lw:
             g.setColumnMinimumWidth(3 * k, lw)
         bw = max((x.sizeHint().width() for x in c["btn"]), default=0)
-        iw = max((min(x.sizeHint().width(), x.maximumWidth())
-                  for x in c["inp"]), default=0)
+        iw = max((x.minimumSizeHint().width() for x in c["inp"]), default=0)
         if c["inp"]:
-            iw = max(iw, bw - lw - sp)
-            for x in c["inp"]:
-                x.setFixedWidth(iw)
+            g.setColumnMinimumWidth(3 * k + 1, max(iw, bw - lw - sp))
             bw = lw + sp + iw
         for x in c["btn"]:
             x.setMinimumWidth(bw)
@@ -243,11 +265,37 @@ def pairs_grid(*rows, per_row: int | None = None,
     # For align_grids; a wide combo or a one-column grid must not push every
     # section's next column right, so only spin boxes in multi-column grids.
     g._pair_widths = [(g.columnMinimumWidth(3 * k),
-                       max((x.width() for x in c["inp"]
+                       max((x.minimumSizeHint().width() for x in c["inp"]
                             if items > 1 and isinstance(x, QAbstractSpinBox)),
                            default=0))
                       for k, c in enumerate(cols)]
     return g
+
+
+class _WheelToScroll(QObject):
+    """A wheel over an unfocused box scrolls the tab instead of changing the
+    value (a stray scroll could re-project the DMD or move the lens)."""
+
+    def eventFilter(self, obj, ev) -> bool:
+        if ev.type() != QEvent.Type.Wheel or obj.hasFocus():
+            return False
+        w = obj.parentWidget()
+        while w is not None and not isinstance(w, QAbstractScrollArea):
+            w = w.parentWidget()
+        if w is not None:
+            QApplication.sendEvent(w.verticalScrollBar(), ev)
+        return True
+
+
+_WHEEL_GUARD = _WheelToScroll()
+
+
+def scroll_safe(panel: QWidget) -> None:
+    """Every spin box, combo and slider in `panel` takes the wheel only once
+    clicked into; until then the wheel scrolls the panel."""
+    for w in panel.findChildren((QAbstractSpinBox, QComboBox, QSlider)):
+        w.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        w.installEventFilter(_WHEEL_GUARD)
 
 
 def align_grids(panel: QWidget) -> None:

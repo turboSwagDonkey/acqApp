@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QSizePolicy,
                              QVBoxLayout, QWidget, QWIDGETSIZE_MAX)
 
 from acqApp import style
-from acqApp.widgets import _GEOM_APP, _GEOM_ORG, OPEN, SHUT
+from acqApp.widgets import _GEOM_APP, _GEOM_ORG, OPEN, SHUT, ElidedLabel
 
 REFRESH_MS = 250                # a glance, not a preview
 CARD_MIN_W = 190
@@ -76,9 +76,11 @@ class MiniText(MiniView):
         self.warn_hint = ""     # e.g. "Click to open Settings"; '' = not clickable
         self._value = QLabel()
         self._value.setStyleSheet("font-weight:bold")
-        self._detail = QLabel()
+        # Cut with "…", not mid-glyph; the tooltip has it whole.
+        self._detail = ElidedLabel(mode=Qt.TextElideMode.ElideRight)
         self._detail.setStyleSheet(f"color:{style.muted()}")
-        _line(self._detail)
+        self._detail.setAlignment(Qt.AlignmentFlag.AlignLeft
+                                  | Qt.AlignmentFlag.AlignVCenter)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
@@ -93,7 +95,8 @@ class MiniText(MiniView):
         value, detail = got[0], got[1]
         self._value.setText(value)
         self._value.setVisible(bool(value))
-        self._detail.setText(detail)
+        self._detail.set_full_text(detail, keep="⚠ ")
+        self._detail.setToolTip("")         # ours, below, says more
         self._warn = detail.startswith("⚠")
         tone = style.WARN if self._warn else style.muted()
         self._detail.setStyleSheet(f"color:{tone}")

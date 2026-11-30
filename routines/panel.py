@@ -758,6 +758,13 @@ class SettingsPanel(QWidget):
         name = self._cmb_tpl.currentText()
         if not name:
             return
+        if QMessageBox.question(
+                self, "Delete template",
+                f'Delete the template "{name}" for good? The steps being '
+                f"edited are kept.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
         try:
             templates.delete(name)
         except OSError as e:

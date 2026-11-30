@@ -638,12 +638,85 @@ def same(a, b) -> bool:
     return a == b
 
 
+def check_settings_inputs(r: Report, app) -> None:
+    """Settings boxes fill the tab and narrow with it; a status keeps its ⚠
+    when elided; a wheel over an unfocused box scrolls instead of editing."""
+    from PyQt6.QtCore import QPoint, QPointF, Qt
+    from PyQt6.QtGui import QWheelEvent
+    from PyQt6.QtWidgets import (QApplication, QComboBox, QScrollArea,
+                                 QVBoxLayout, QWidget)
+
+    from acqApp import widgets as W
+
+    host = QWidget()
+    spn = W.spin(0, 100, 5)
+    cmb = QComboBox()
+    cmb.addItems(["Full Frame (4432×2368) · 15.7 / 115 Hz", "4432×512"])
+    QVBoxLayout(host).addLayout(W.pairs_grid(("Rate:", spn), ("Resolution:", cmb)))
+    host.show()
+    widths = []
+    for w in (450, 300):
+        host.resize(w, 120)
+        app.processEvents()
+        widths.append((spn.width(), cmb.width()))
+    r.check(widths[0][0] > 250 and widths[0] == (widths[0][0],) * 2,
+            f"in a 450 px tab both boxes fill the width, one size ({widths[0]})")
+    r.check(widths[1][0] < widths[0][0] - 100,
+            f"…and narrow with a 300 px tab ({widths})")
+    name_w = cmb.fontMetrics().horizontalAdvance(cmb.itemText(0))
+    r.check(host.minimumSizeHint().width() < name_w,
+            f"…a long combo name doesn't widen the tab "
+            f"({host.minimumSizeHint().width()} px min, the name {name_w} px)")
+    host.close()
+
+    lbl = W.ElidedLabel(mode=Qt.TextElideMode.ElideRight)
+    lbl.resize(lbl.fontMetrics().horizontalAdvance("⚠ 65%"), 20)
+    lbl.set_full_text("⚠ 65% of frames writable", keep="⚠ ")
+    r.check(lbl.text().startswith("⚠ ") and lbl.text().endswith("…"),
+            f"an elided warning keeps its ⚠ ({lbl.text()!r})")
+
+    area = QScrollArea()
+    inner = QWidget()
+    lay = QVBoxLayout(inner)
+    box = W.spin(0, 100, 50)
+    lay.addWidget(box)
+    lay.addSpacing(2000)
+    area.setWidget(inner)
+    area.resize(300, 200)
+    W.scroll_safe(inner)
+    area.show()
+    app.processEvents()
+    box.clearFocus()                # a shown window focuses its first box
+    bar = area.verticalScrollBar()
+    centre = QPointF(box.rect().center())
+    QApplication.sendEvent(box, QWheelEvent(
+        centre, QPointF(box.mapToGlobal(centre)), QPoint(0, 0), QPoint(0, -120),
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase, False))
+    r.check(box.value() == 50 and bar.value() > 0,
+            f"a wheel over an unclicked box scrolls the tab, value kept "
+            f"(value {box.value()}, scrolled {bar.value()})")
+    r.check(box.focusPolicy() == Qt.FocusPolicy.StrongFocus,
+            "…and the wheel alone can't focus it (StrongFocus)")
+    box.setFocus()
+    app.processEvents()
+    if box.hasFocus():              # offscreen may not activate the window
+        QApplication.sendEvent(box, QWheelEvent(
+            centre, QPointF(box.mapToGlobal(centre)), QPoint(0, 0),
+            QPoint(0, 120), Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
+        r.check(box.value() == 51,
+                f"control: once clicked into, the wheel edits it ({box.value()})")
+    area.close()
+
+
 def _part_settings() -> int:
     r = Report("settings")
     tmp = isolate_user_state()
 
     sys.argv = ["main.py", "--mock"]
     app = qt_app()
+    check_settings_inputs(r, app)
 
     enabled = set(config.MODULES)
 

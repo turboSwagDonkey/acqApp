@@ -95,8 +95,11 @@ for _rows, _u, _c in _ROWS_HZ_BOTH:
     else:
         PRESETS[_key] = _band(_lab, _rows)
 
-PRESET_KEYS: List[str] = list(PRESETS.keys())
 DEFAULT_PRESET: str = f"{SENSOR_W}x{SENSOR_H}"    # full frame
+# What the panel offers (operator, 2026-11-30: the only two in use). PRESETS
+# keeps every band: old snapshots, FOVs and calibrations name theirs.
+OFFERED_ROWS: tuple[int, ...] = (SENSOR_H, 512)
+PRESET_KEYS: List[str] = [f"{SENSOR_W}x{r}" for r in OFFERED_ROWS]
 
 # modes.json's spelling of DEFAULT_PRESET.
 PRESET_ALIAS_FULL = "full"

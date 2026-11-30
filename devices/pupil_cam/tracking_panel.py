@@ -322,7 +322,7 @@ class TrackingControls(QWidget):
     def _show_pins(self) -> None:
         n = len(self._pins)
         self._lbl_pins.setText(
-            "None Pinned" if not n
+            "No pinned reflections" if not n
             else f"{n} pinned reflection{'s' if n > 1 else ''}")
         self._btn_pins_clear.setEnabled(bool(n))
 

@@ -222,7 +222,7 @@ class SettingsPanel(QWidget):
                 "Diameter and position).")
         self._chk_stretch.toggled.connect(self._emit)
         self._grp_geometry.layout().insertWidget(0, self._chk_stretch)
-        self._grp_grating = self._field_group("Grating & timing", _GRATING_FIELDS)
+        self._grp_grating = self._field_group("Grating && timing", _GRATING_FIELDS)   # && = "&", not a mnemonic
         self._grp_trigger = self._field_group(
             "Trial timing (shared clock ticks)", _TRIGGER_FIELDS)
         self._grp_map = self._field_group("Map", _MAP_FIELDS)

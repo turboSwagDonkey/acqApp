@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
 from acqApp import config, style
 from acqApp.saving import SaveConfig, SavePanel
 from acqApp.sidebar import Fold, MiniText
-from acqApp.widgets import align_grids, compact
+from acqApp.widgets import align_grids, compact, scroll_safe
 from acqApp.window.common import MODE_NONE, MODULES_TIP, module_rank
 
 
@@ -54,6 +54,7 @@ def _dress(panel: QWidget, key: str) -> None:
     shows them all."""
     panel.setStyleSheet(style.accent_panel(key))
     align_grids(panel)
+    scroll_safe(panel)
 
 
 class _VScroll(QScrollArea):

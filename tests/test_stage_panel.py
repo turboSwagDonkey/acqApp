@@ -626,9 +626,22 @@ def check_cam_axes(r: Report) -> None:
             f"the map is turned to the camera: dragging right moves the view "
             f"right, so the picture slides left ({ix:.1f}, {iy:.1f})")
 
-    p._set_cam_axes(None)
+    from PyQt6.QtWidgets import QMessageBox
+    real_q = QMessageBox.question
+    try:
+        QMessageBox.question = staticmethod(
+            lambda *_a, **_k: QMessageBox.StandardButton.No)
+        p._btn_clear_axes.setEnabled(True)
+        p._btn_clear_axes.click()
+        r.check(p.settings.cam_axes is not None,
+                "Clear asks first: No keeps the measured axes")
+        QMessageBox.question = staticmethod(
+            lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+        p._btn_clear_axes.click()
+    finally:
+        QMessageBox.question = real_q
     r.check(p.settings.cam_axes is None and p._spn_rotation.isEnabled(),
-            "Clear hands the jogs back to Frame rotation")
+            "…Yes hands the jogs back to Frame rotation")
     r.check(not WARNINGS, f"no warnings ({WARNINGS})")
 
 

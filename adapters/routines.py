@@ -516,11 +516,15 @@ class RoutinesModule(RoutineFiles, ModuleAdapter):
             self._status(f"routine {action} refused ({type(e).__name__}: {e})")
 
     def _abort(self) -> None:
-        if self._engine is not None:
-            self._engine.abort()
-        self._stop_ticking()
-        self.update_display()            # before the session (and timer) stops
-        self._close_own_recording()
+        """Guarded: a slot, and a raise out of it aborts the process."""
+        try:
+            if self._engine is not None:
+                self._engine.abort()
+            self._stop_ticking()
+            self.update_display()        # before the session (and timer) stops
+            self._close_own_recording()
+        except Exception as e:           # noqa: BLE001
+            self._status(f"routine abort incomplete ({type(e).__name__}: {e})")
 
     def _stop_ticking(self) -> None:
         if self._timer is not None:

@@ -899,10 +899,22 @@ def check_panel_tracker(r: Report, app) -> None:
     r.check(said and "could not load" in said[-1],
             f"control: loading a missing template says so ({said})")
 
+    from PyQt6.QtWidgets import QMessageBox
+    real_q = QMessageBox.question
     panel._cmb_tpl.setCurrentText("saved one")
-    panel._on_delete_template()
+    try:
+        QMessageBox.question = staticmethod(
+            lambda *_a, **_k: QMessageBox.StandardButton.No)
+        panel._on_delete_template()
+        r.check("saved one" in templates.names(),
+                "Delete asks first, and No keeps the template")
+        QMessageBox.question = staticmethod(
+            lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+        panel._on_delete_template()
+    finally:
+        QMessageBox.question = real_q
     r.check("saved one" not in templates.names(),
-            f"Delete removes it from the library ({templates.names()})")
+            f"…Yes removes it from the library ({templates.names()})")
     r.check(len(panel.settings.steps) == 3,
             "…and leaves the protocol being edited alone")
     app.processEvents()
@@ -1301,6 +1313,10 @@ def check_step_edits_keep_groups(r: Report, app) -> None:
         raise PermissionError("in use")
 
     panel_mod.templates.delete = locked
+    from PyQt6.QtWidgets import QMessageBox
+    real_q = QMessageBox.question
+    QMessageBox.question = staticmethod(
+        lambda *_a, **_k: QMessageBox.StandardButton.Yes)
     try:
         panel._cmb_tpl.addItem("held")
         panel._cmb_tpl.setCurrentText("held")
@@ -1311,6 +1327,7 @@ def check_step_edits_keep_groups(r: Report, app) -> None:
         r.check(False, f"{type(e).__name__} escaped Delete template: {e}")
     finally:
         panel_mod.templates.delete = real
+        QMessageBox.question = real_q
     app.processEvents()
 
 

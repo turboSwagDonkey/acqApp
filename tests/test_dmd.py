@@ -715,6 +715,41 @@ def check_light_switch(r) -> None:
     finally:
         c.display = real_display
 
+    # Live update: an "off" (switch, routine Move, pause) inside the debounce
+    # must not be undone by the pending re-project.
+    dmd.stop_display()
+    panel._chk_live.setChecked(True)
+    try:
+        panel._emit()
+        r.check(pump_until(app, lit, 1.0),
+                "control: with Live update on, a change projects by itself")
+        dmd.stop_display()
+        panel._emit()
+        dmd.set_light(False)                # within the 150 ms debounce
+        pump(app, 0.4)
+        r.check(not lit(), "an off inside Live update's debounce stays off")
+    finally:
+        panel._chk_live.setChecked(False)
+        dmd.stop_display()
+
+    # Reset throws away a hand alignment: it asks.
+    from PyQt6.QtWidgets import QMessageBox
+    real_q = QMessageBox.question
+    panel._spn_scale.setValue(150.0)
+    try:
+        QMessageBox.question = staticmethod(
+            lambda *_a, **_k: QMessageBox.StandardButton.No)
+        panel._confirm_reset_geometry()
+        kept = panel._spn_scale.value()
+        QMessageBox.question = staticmethod(
+            lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+        panel._confirm_reset_geometry()
+    finally:
+        QMessageBox.question = real_q
+    r.check(kept == 150.0 and panel._spn_scale.value() == 100.0,
+            f"Reset geometry asks: No keeps the alignment, Yes resets "
+            f"({kept} -> {panel._spn_scale.value()})")
+
     # Unloading the module takes the switch with it.
     try:
         win.set_modules({"voltage_cam"})
@@ -1999,6 +2034,15 @@ def _part_roi() -> int:
     ed._table.setCurrentCell(0, 0)
     ed._on_delete()
     r.check(len(ed.roi_set) == 1, "delete removes the selected ROI")
+    from PyQt6.QtWidgets import QMessageBox
+    real_q = QMessageBox.question
+    try:
+        QMessageBox.question = staticmethod(
+            lambda *_a, **_k: QMessageBox.StandardButton.No)
+        ed._confirm_clear()
+        r.check(len(ed.roi_set) == 1, "the Clear button asks: No keeps the ROIs")
+    finally:
+        QMessageBox.question = real_q
     ed._on_clear()
     r.check(len(ed.roi_set) == 0, "clear empties the set")
 

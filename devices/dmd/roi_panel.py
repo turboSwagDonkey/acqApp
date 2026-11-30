@@ -16,7 +16,7 @@ from PyQt6.QtGui import (QBrush, QColor, QCursor, QKeySequence, QPainter,
 from PyQt6.QtWidgets import (
     QAbstractItemView, QButtonGroup, QGraphicsEllipseItem, QGraphicsPathItem,
     QGraphicsRectItem, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
-    QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QMessageBox, QPushButton, QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout,
     QWidget,
 )
 
@@ -371,7 +371,7 @@ class RoiEditor(QWidget):
         for label, tip, slot in (
                 ("Delete", "Remove the selected ROI (Delete key).",
                  self._on_delete),
-                ("Clear", "Remove every ROI.", self._on_clear)):
+                ("Clear", "Remove every ROI.", self._confirm_clear)):
             b = QPushButton(label)
             b.setToolTip(tip)
             b.clicked.connect(slot)
@@ -565,6 +565,16 @@ class RoiEditor(QWidget):
             self._set.remove(i)
             self._rebuild_items()
             self._emit()
+
+    def _confirm_clear(self) -> None:
+        """The button asks: every drawn ROI goes, with no undo."""
+        n = len(self._set)
+        if n and QMessageBox.question(
+                self, "Clear ROIs", f"Remove all {n} ROI(s)? This can't be undone.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self._on_clear()
 
     def _on_clear(self) -> None:
         self._set.clear()

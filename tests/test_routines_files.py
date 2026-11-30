@@ -1068,6 +1068,16 @@ def check_adapter_guards(r: Report) -> None:
     except Exception as e:                       # noqa: BLE001 — that IS the bug
         r.check(False, f"{type(e).__name__} escaped _tick: {e}")
 
+    a.update_display = lambda: None
+    a._close_own_recording = lambda: no_disk(None)
+    try:
+        a._abort()
+        r.check(a._engine.phase == Phase.DONE and any("abort" in m for m in said),
+                f"Abort with a failing file close still stops and says so "
+                f"({a._engine.phase}, {said[-1:]})")
+    except Exception as e:                       # noqa: BLE001 — that IS the bug
+        r.check(False, f"{type(e).__name__} escaped the Abort slot: {e}")
+
 
 def check_abort_is_not_finish(r: Report) -> None:
     """An aborted routine says so on the panel, the banner and in the file,

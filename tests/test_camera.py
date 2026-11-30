@@ -132,11 +132,15 @@ def _part_readout() -> int:
             f"the default preset {P.DEFAULT_PRESET!r} exists")
 
     # ── the offered list is trimmed; the datasheet table is NOT ──────────────
-    small = [k for k in P.PRESET_KEYS if P.PRESETS[k].vsize < P.MIN_PRESET_ROWS]
-    r.check(not small, f"no preset is offered below {P.MIN_PRESET_ROWS} rows "
+    r.check(P.PRESET_KEYS == [P.DEFAULT_PRESET, f"{P.SENSOR_W}x512"],
+            f"the dropdown offers full frame and the 512-row band only "
+            f"({P.PRESET_KEYS})")
+    r.check(set(P.PRESET_KEYS) < set(P.PRESETS)
+            and f"{P.SENSOR_W}x1024" in P.PRESETS,
+            "…while PRESETS keeps every band, for files that name an old one")
+    small = [k for k in P.PRESETS if P.PRESETS[k].vsize < P.MIN_PRESET_ROWS]
+    r.check(not small, f"no preset exists below {P.MIN_PRESET_ROWS} rows "
                        f"(offending: {small})")
-    r.check(min(P.PRESETS[k].vsize for k in P.PRESET_KEYS) == P.MIN_PRESET_ROWS,
-            f"the smallest offered preset is exactly {P.MIN_PRESET_ROWS} rows")
 
     # Control: vacuous unless the table still HAS smaller rows to exclude.
     r.check(any(rws < P.MIN_PRESET_ROWS for rws, _u, _c in P._ROWS_HZ_BOTH),

@@ -8,7 +8,7 @@ import time
 from PyQt6.QtCore import QRect, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont, QFontMetrics, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (
-    QBoxLayout, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu,
+    QBoxLayout, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QMenu,
     QMessageBox, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
@@ -225,7 +225,7 @@ class SettingsPanel(QWidget):
         self._btn_clear_axes = QPushButton("Clear")
         self._btn_clear_axes.setToolTip(
             "Forget the measured axes: back to Frame rotation.")
-        self._btn_clear_axes.clicked.connect(lambda: self._set_cam_axes(None))
+        self._btn_clear_axes.clicked.connect(self._clear_axes)
 
         # ── Travel map (X/Y) + Z gauge beside it ─────────────────────────────
         self._map = StageMap()
@@ -293,12 +293,19 @@ class SettingsPanel(QWidget):
         measure.setSpacing(6)
         measure.addWidget(self._btn_measure_axes)
         measure.addWidget(self._btn_clear_axes)
-        root.addLayout(button_row(self._btn_calibrate))
-        root.addLayout(pairs_grid(
+        # Titled boxes, as every other tab's settings.
+        frame = QGroupBox("Frame")
+        fl = QVBoxLayout(frame)
+        fl.addLayout(button_row(self._btn_calibrate))
+        fl.addLayout(pairs_grid(
             ("Camera axes:", self._lbl_axes, None, measure),
             ("Frame rotation:", self._spn_rotation),
-            ("Drag speed ≤", self._spn_drag),
-            steps, per_row=1, gap=12))     # one per line: the column stays narrow
+            per_row=1, gap=12))            # one per line: the column stays narrow
+        motion = QGroupBox("Motion")
+        QVBoxLayout(motion).addLayout(pairs_grid(
+            ("Max drag speed:", self._spn_drag), steps, per_row=1, gap=12))
+        root.addWidget(frame)
+        root.addWidget(motion)
         root.addStretch()
         # Motion by mouse only (Esc = STOP ALL aside): a focused jog arrow
         # would otherwise jog on Space.
@@ -679,6 +686,16 @@ class SettingsPanel(QWidget):
     @property
     def cam_axes(self):
         return self._cam_axes
+
+    def _clear_axes(self) -> None:
+        """Asks: measuring again takes stage motion."""
+        if QMessageBox.question(
+                self, "Clear camera axes",
+                "Forget the measured camera axes? Measuring again moves the "
+                "stage.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes:
+            self._set_cam_axes(None)
 
     def _set_cam_axes(self, axes, save: bool = True) -> None:
         self._cam_axes = axes

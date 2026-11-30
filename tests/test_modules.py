@@ -457,6 +457,46 @@ def check_display_failure_contained(r: Report, win) -> None:
     r.check(failed == {first.key}, f"…reported once per module ({failed})")
 
 
+def check_record_survives_failures(r: Report, win, tmp) -> None:
+    """Record and Stop are slots: a module's metadata or sink raising, the FOV
+    sidecar failing, or a file failing to close (disk full) is reported, and
+    the recording still starts / the window still stops it."""
+    import acqApp.window.session as session
+
+    win.set_modules(["voltage_cam", "wheel"])
+    sp = win._save_panel
+    sp._ed_folder.setText(str(tmp / "rec_faults"))
+    sp._ed_mouse_id.setText("faults")
+    sp._on_edited()
+    first, last = win._modules[0], win._modules[-1]
+    first.metadata = _boom
+    last.attach_sink = _boom
+    real_sidecar = session.write_routine_fov_sidecar
+    session.write_routine_fov_sidecar = _boom
+    win.set_routine_save_context("custom", 1, (1.0, 2.0, None))
+    escaped, hook = _catch_escapes()
+    try:
+        win._btn_rec.setChecked(True)
+        started = win._recorder is not None and win._btn_rec.isChecked()
+        w = win._recorder._writer if win._recorder is not None else None
+        if w is not None:
+            real_close = w.close
+            w.close = lambda: (real_close(), _boom())
+        win._btn_rec.setChecked(False)
+        said = win.statusBar().currentMessage()
+    finally:
+        sys.excepthook = hook
+        session.write_routine_fov_sidecar = real_sidecar
+        del first.metadata, last.attach_sink
+        win.set_routine_save_context(None, None)
+        win._btn_run.setChecked(False)
+    r.check(not escaped, f"nothing escaped Record or Stop ({escaped})")
+    r.check(started, "the recording started despite the three failures")
+    r.check(win._recorder is None and win._btn_rec.text() == "● Record"
+            and "failed to close" in said,
+            f"…and a close failure still stops it and says so ({said!r})")
+
+
 def check_close_survives_a_failing_device(r: Report, win) -> None:
     """App exit: one controller raising on close still closes the others."""
     first, last = win._modules[0], win._modules[-1]
@@ -773,7 +813,7 @@ def _part_idle_ui() -> int:
 
 def _part_hotload() -> int:
     r = Report("hotload")
-    isolate_user_state()
+    tmp = isolate_user_state()
     app = qt_app()          # held: a collected QApplication aborts
 
     win = make_window({"voltage_cam", "wheel"})
@@ -799,6 +839,7 @@ def _part_hotload() -> int:
         check_start_failure_rolls_back(r, win)
         check_display_failure_contained(r, win)
         check_dmd_shared_alignment(r)
+        check_record_survives_failures(r, win, tmp)
         check_close_survives_a_failing_device(r, win)
     finally:
         win.close()

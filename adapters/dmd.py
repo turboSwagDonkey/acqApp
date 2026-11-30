@@ -576,6 +576,8 @@ class DmdModule(ModuleAdapter):
             self._show_light(self.controller.projecting)
 
     def stop_display(self) -> None:
+        # A pending Live update would re-light it 150 ms after this "off".
+        self._live_timer.stop()
         if self.controller is not None:
             self.controller.stop()
             self._show_light(False)

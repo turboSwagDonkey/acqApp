@@ -165,13 +165,6 @@ class SettingsPanel(QWidget):
         self._cmb_overlay.currentIndexChanged.connect(
             lambda _i: self.overlay_color_changed.emit(self.overlay_color))
 
-        # Long names clip in the box rather than widen the dock; the list
-        # still shows them whole. Before the grid, which sizes from these.
-        cap = self.fontMetrics().horizontalAdvance("0" * 24) + 30
-        for c in (self._cmb_preset, self._cmb_format, self._cmb_binning,
-                  self._cmb_trigger):
-            c.setMaximumWidth(min(c.maximumWidth(), cap))
-            c.view().setMinimumWidth(c.view().sizeHintForColumn(0) + 24)
         # Switches first, then one narrow column of inputs.
         lay.addRow(button_row(self._chk_lut, self._chk_auto))
         lay.addRow(pairs_grid(
