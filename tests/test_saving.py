@@ -508,6 +508,26 @@ def check_bpod_rollback(r: Report, tmp: Path) -> None:
             sorted(p.name for p in base.iterdir()) == before,
             f"an open file stops Apply with every folder put back ({err!r})")
 
+    # A put-back that fails too: the message used to say nothing changed.
+    real, calls = BM._rename, []
+
+    def flaky(path, stem):
+        calls.append(stem)
+        if len(calls) == 1:
+            return real(path, stem)
+        raise PermissionError("held")
+    BM._rename = flaky
+    try:
+        try:
+            BM.apply(pl, base)
+            err = ""
+        except BM.ApplyError as e:
+            err = str(e)
+    finally:
+        BM._rename = real
+    r.check("could not put back" in err and "nothing was changed" not in err,
+            f"a failed put-back names the folder left mid-rename ({err!r})")
+
 
 def check_scan_idle_while_recording(r: Report, tmp: Path) -> None:
     """Scan drives writes 1 GiB per drive on the GUI thread, the recording's
@@ -668,6 +688,10 @@ def check_session_checker(r: Report, tmp: Path) -> None:
     r.check(any("3 frame(s) dropped" in p for p in drop.problems)
             and any("7 samples dropped" in p for p in drop.problems),
             f"camera index jumps and recorder drops are counted ({drop.problems})")
+    pskip = check_recording(_recording(tmp / "day_pupil", "m1_pskip",
+                                       final={**FINAL, "pupil_frames_skipped": 4}))
+    r.check(any("pupil: 4 frame(s) skipped" in p for p in pskip.problems),
+            f"pupil frames the camera skipped are a problem ({pskip.problems})")
     r.check(len(find_recordings(tmp / "day")) == 5
             and find_recordings(clean) == [clean],
             "a folder above recordings finds each; a recording finds itself")

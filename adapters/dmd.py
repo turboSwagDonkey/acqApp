@@ -580,7 +580,7 @@ class DmdModule(ModuleAdapter):
         self._live_timer.stop()
         if self.controller is not None:
             self.controller.stop()
-            self._show_light(False)
+            self._show_light(self.controller.projecting)    # a failed blank stays lit
 
     def on_trigger(self, name: str, duration: float) -> None:
         """The ALP holds until Stop, so a timed stimulus is display plus a

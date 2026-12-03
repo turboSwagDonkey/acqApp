@@ -204,8 +204,15 @@ def apply(pl: Plan, log_dir: Path) -> list[tuple[str, str]]:
             tmp = _rename(path, f"{stem}__renumbering")
             staged.append((path, tmp, stem))
     except OSError as e:
+        stuck = []
         for path, tmp, _stem_ in reversed(staged):
-            _rename(tmp, _stem(path))
+            try:
+                _rename(tmp, _stem(path))
+            except OSError:
+                stuck.append(tmp.name)      # each put back that can be
+        if stuck:
+            raise ApplyError(f"{e}; could not put back {', '.join(stuck)} — "
+                             f"rename it to its name before *__renumbering") from e
         raise ApplyError(f"{e}; nothing was changed") from e
     log = log_dir / "renumber_log.csv"
     new_log = not log.exists()

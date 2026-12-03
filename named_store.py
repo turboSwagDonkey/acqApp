@@ -9,9 +9,22 @@ Folders are passed in, not held: the tests repoint each store's.
 """
 from __future__ import annotations
 
+import os
 import shutil
 from datetime import datetime
 from pathlib import Path
+
+
+def write_text(path: Path, text: str) -> None:
+    """Temp file + replace: a crash mid-write can't truncate a saved file
+    (which `list_folder` would then hide). Raises OSError."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def sibling(path: Path, suffix: str, img_suffix: str) -> Path:

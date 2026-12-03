@@ -256,13 +256,19 @@ class DmdController(_Base):
     def stop(self) -> None:
         if not self._running:
             return
-        self._dev.blank()
+        if not self._dev.blank():
+            # Still "projecting": the switch shows lit and the next stop retries.
+            print("[DMD] ⚠ could not blank — the mirrors may still show the "
+                  "last frame")
+            return
         self._running = False
         self._frame(FRAME_STOP)
 
     def close(self) -> None:
-        self.stop()
-        self._dev.close()
+        try:
+            self.stop()
+        finally:
+            self._dev.close()
 
 
 class MockDmdController(_Base):

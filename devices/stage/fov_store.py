@@ -55,7 +55,7 @@ def save(name: str, x_um: float, y_um: float, z_um: float | None = None,
               "saved_at": datetime.now().isoformat(timespec="seconds"),
               "x_um": x_um, "y_um": y_um, "z_um": z_um,
               "camera_preset": camera_preset}
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    named_store.write_text(path, json.dumps(payload, indent=2))
     return path
 
 
@@ -100,7 +100,7 @@ def shift_today(dx_um: float = 0.0, dy_um: float = 0.0,
             data["x_um"], data["y_um"] = fov.x_um - dx_um, fov.y_um - dy_um
             if fov.z_um is not None:
                 data["z_um"] = fov.z_um - dz_um
-            fov.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+            named_store.write_text(fov.path, json.dumps(data, indent=2))
             done.append(fov.name)
         except (OSError, ValueError):
             failed.append(fov.name)

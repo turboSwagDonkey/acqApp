@@ -40,7 +40,9 @@ FINAL_ATTRS = ["cam_timestamp_source", "cam_dropped_frames",
                "recorder_dropped_samples", "recorder_late_samples",
                "recorder_unstamped_samples",
                # A fit slower than the camera drops frames; say by how much.
-               "pupil_frames_tracked", "pupil_fits"]
+               "pupil_frames_tracked", "pupil_fits",
+               # LatestImageOnly sheds frames when the grab loop falls behind.
+               "pupil_frames_skipped"]
 
 # Not the defaults, and not a line the puffer or either LED already claims.
 TEST_CHANNEL = "Dev3/port0/line3"

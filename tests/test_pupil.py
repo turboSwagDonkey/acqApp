@@ -1209,6 +1209,18 @@ def _part_grab() -> int:
         err = e
     r.check(err is None and len(got) == 2,
             f"frames after a timeout still arrive ({len(got)} frames, {err!r})")
+    r.check(w.skipped_frames == 0,
+            "a camera that doesn't report skips counts none")
+
+    class _SkipGrab(_FakeGrab):
+        def GetNumberOfSkippedImages(self) -> int:
+            return 3
+    box.clear()
+    w = PupilCameraWorker(cam=_FakeBasler(box, [_SkipGrab(frame), _FakeGrab(frame)]))
+    box.append(w)
+    w._run()
+    r.check(w.skipped_frames == 3,
+            f"frames LatestImageOnly dropped are counted ({w.skipped_frames})")
 
     # The LED on a DAQ that refuses the write: it must not claim to be on.
     from acqApp.devices.pupil_cam.control import LedController

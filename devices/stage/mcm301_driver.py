@@ -191,6 +191,9 @@ class MCM301:
         self._lib: ctypes.WinDLL | None = None
         self._serial: str | None = None
         self._hdl: int = -1
+        # The poll thread and the GUI share the handle; one call at a time,
+        # as the MCM6101 driver does (a STOP waits out at most one read).
+        self._lock = threading.Lock()
 
     # ---- connection -------------------------------------------------------
     def open(self):
@@ -277,7 +280,8 @@ class MCM301:
     def _call(self, what: str, fn: str, *args) -> None:
         """self._lib.<fn>(handle, *args), raising `what failed` on an error."""
         self._check_open()
-        ret = getattr(self._lib, fn)(self._hdl, *args)
+        with self._lock:
+            ret = getattr(self._lib, fn)(self._hdl, *args)
         if ret < 0:
             raise MCM301Error(f"{what} failed (code {ret}).")
 

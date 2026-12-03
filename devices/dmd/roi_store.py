@@ -49,7 +49,7 @@ def save(name: str, rois: RoiSet, png_bytes: bytes | None = None) -> Path:
     payload = {"name": name,
               "saved_at": datetime.now().isoformat(timespec="seconds"),
               "rois": rois.to_list()}
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    named_store.write_text(path, json.dumps(payload, indent=2))
     return path
 
 

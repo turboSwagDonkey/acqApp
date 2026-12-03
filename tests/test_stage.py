@@ -654,6 +654,68 @@ def check_limit_bit_ignored_on_non_drifting_backend(r: Report) -> None:
     r.check(z.has_frame, "…and absolute go-to stays available")
 
 
+def check_failed_save_keeps_live_frame(r: Report, tmp: Path) -> None:
+    """Set home / Z = 0 applied the new origin live, then the save raised:
+    the panel skipped the FOV shift, so Go to FOV landed off by the old
+    position. A failed save must now change nothing."""
+    from acqApp.devices.stage.driver import AxisStatus
+
+    blocked = tmp / "blocked"
+    blocked.mkdir()                     # a directory: the save's replace fails
+    real = S.config_path
+    S.config_path = lambda: blocked
+    try:
+        z = _calibrated_axis()
+        s = S.StageSettings(z=z)
+        ctrl = StageController(s)
+        ctrl._dev = _FakeDev()
+        for ax in (s.x, s.y, z):
+            ctrl._dev.statuses[ax.index] = AxisStatus(ax.index, 1234, 1234, 0)
+        before = [(a.ref_counts, a.soft_min, a.soft_max) for a in (s.x, s.y, z)]
+        for label, call in (("set_center_here", ctrl.set_center_here),
+                            ("set_z_zero_here", ctrl.set_z_zero_here)):
+            try:
+                call()
+                r.check(False, f"fixture: {label}'s save should fail here")
+            except OSError:
+                pass
+        after = [(a.ref_counts, a.soft_min, a.soft_max) for a in (s.x, s.y, z)]
+        r.check(after == before,
+                "a failed save leaves the live origins and soft limits as "
+                "they were, in step with the un-shifted FOVs")
+    finally:
+        S.config_path = real
+
+
+def check_poll_survives_blips(r: Report) -> None:
+    """One failed read used to end the poll: the readout froze until the
+    session restarted. A short run of failures is now ridden out."""
+    from acqApp.devices.stage.acquisition import StagePollWorker
+
+    class Flaky:
+        has_z = False
+
+        def __init__(self, script):
+            self.script, self.n = list(script), 0
+
+        def read_xy_um(self):
+            self.n += 1
+            ok = self.script.pop(0) if self.script else False
+            if not ok:
+                raise RuntimeError("no reply")
+            return (1.0, 2.0)
+
+    c = Flaky([False, False, True])
+    w = StagePollWorker(c, poll_hz=500.0)
+    errors: list[str] = []
+    w.error.connect(errors.append)
+    w._run()                            # inline: ends once the reads give up
+    r.check(c.n == 3 + StagePollWorker.MAX_FAILS and len(errors) == 1,
+            f"two failed reads then a good one: polling goes on; it stops "
+            f"only after {StagePollWorker.MAX_FAILS} in a row ({c.n} reads, "
+            f"{errors})")
+
+
 def _part_z() -> int:
     r = Report("stage-z")
     real_config_path = S.config_path
@@ -671,6 +733,8 @@ def _part_z() -> int:
         check_mock_refuses_uncalibrated_and_stale(r)
         check_real_controller_detects_hard_limit(r)
         check_limit_bit_ignored_on_non_drifting_backend(r)
+        check_failed_save_keeps_live_frame(r, tmp)
+        check_poll_survives_blips(r)
     finally:
         S.config_path = real_config_path
         shutil.rmtree(tmp, ignore_errors=True)

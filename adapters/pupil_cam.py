@@ -55,6 +55,7 @@ class PupilCamModule(ModuleAdapter):
         self._view_mode = "full"        # "full" | "bare" | "crop"
         # (tracker, contrast samples, frames, fits, blinks) at record start.
         self._rec_mark: tuple = (None, 0, 0, 0, 0)
+        self._skip_mark: tuple = (None, None)     # (worker, its skips at Record)
         self._theta = np.linspace(0, 2 * np.pi, 48)
         # Cached: `panel.settings` rebuilds from ~25 widgets per call.
         self._settings: PupilSettings | None = None
@@ -755,6 +756,7 @@ class PupilCamModule(ModuleAdapter):
         tr = self._track
         self._rec_mark = ((tr, len(tr.contrast.samples), *tr.counts())
                           if tr is not None else (None, 0, 0, 0, 0))
+        self._skip_mark = (self.worker, self._camera_skips())
         # Everything that shapes the trace travels with it — the threshold
         # above all, which moves the radius ~60% at an unchanged fit rate.
         return {"pupil_exposure_us": s.exposure_us,
@@ -785,18 +787,30 @@ class PupilCamModule(ModuleAdapter):
                 # Flat [x, y, r, ...]: one list of numbers per file.
                 "pupil_cr_pins":         [v for pin in s.cr_pins for v in pin]}
 
+    def _camera_skips(self) -> int | None:
+        """The camera's dropped-frame count; None with no session."""
+        return None if self.worker is None else int(self.worker.skipped_frames)
+
     def final_metadata(self) -> dict[str, Any]:
         """Fit rate is a floor, not a quality measure (docs/EYELOOP.md)."""
+        out: dict[str, Any] = {}
+        worker0, skips0 = self._skip_mark
+        skips = self._camera_skips()
+        if skips is not None:
+            # Since the recording began (a worker built since: all of it).
+            out["pupil_frames_skipped"] = (
+                skips - skips0 if worker0 is self.worker and skips0 is not None
+                else skips)
         s = self.panel.settings
         tr = self._track
         if tr is None or not s.track:
-            return {}
+            return out
         mark, c0, seen0, fits0, blinks0 = self._rec_mark
         if mark is not tr:          # a tracker built after the recording began
             c0 = seen0 = fits0 = blinks0 = 0
         seen, fits, blinks = tr.counts()     # the thread may still be running
-        out = {"pupil_frames_tracked": seen - seen0,
-               "pupil_fits":           fits - fits0}
+        out.update({"pupil_frames_tracked": seen - seen0,
+                    "pupil_fits":           fits - fits0})
         # Underexposure: the pupil-iris contrast over this recording.
         out.update(contrast_summary(tr.contrast.samples[c0:]))
         if s.blink_detect:

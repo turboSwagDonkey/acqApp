@@ -344,6 +344,25 @@ def check_puffer_closes_on_error(r: Report) -> None:
             f"an overlapping short puff doesn't cut the long one short: closed "
             f"once, at {(closed_at[0] - t0) if closed_at else -1:.2f} s "
             f"({task.writes})")
+
+    # The puff is logged once the valve opened: a refused open logs nothing.
+    logged: list[float] = []
+    ctl.set_sink(logged.append)
+
+    def _refuse(v):
+        if v:
+            raise RuntimeError("line gone")
+    task = ctl._task = FakeTask()
+    task.write = _refuse
+    ctl.fire(0.01)
+    time.sleep(0.1)
+    task = ctl._task = FakeTask()
+    ctl.fire(0.02)
+    deadline = time.perf_counter() + 2.0
+    while not logged and time.perf_counter() < deadline:
+        time.sleep(0.01)
+    r.check(logged == [0.02],
+            f"a refused valve write logs no puff; a real one does ({logged})")
     ctl._task = None
 
 

@@ -2,8 +2,7 @@
 backend.py), since only one program can hold the port.
 
 The poll worker's thread and the GUI's motion buttons share that one
-connection. The MCM6101 driver serializes it with a lock; the MCM301 driver
-has none.
+connection; each driver serializes it with a lock.
 
 Motion methods take and return MICRONS; soft limits clamp every target.
 """
@@ -53,13 +52,15 @@ def _jump_refused(ax: StageAxis) -> str:
 
 
 def _center_here_updates(s: StageSettings, cx: int, cy: int) -> dict[int, dict]:
-    """X/Y origin and soft-limit updates, applied to the live axes; the
-    caller decides whether to persist."""
-    updates = {s.x.index: s.x.center_updates(cx, s.margin_um),
-               s.y.index: s.y.center_updates(cy, s.margin_um)}
-    for ax, upd in ((s.x, updates[s.x.index]), (s.y, updates[s.y.index])):
-        ax.apply_updates(upd)
-    return updates
+    """X/Y origin and soft-limit updates; applies nothing."""
+    return {s.x.index: s.x.center_updates(cx, s.margin_um),
+            s.y.index: s.y.center_updates(cy, s.margin_um)}
+
+
+def _apply(s: StageSettings, updates: dict[int, dict]) -> None:
+    for ax in _active_axes(s):
+        if ax.index in updates:
+            ax.apply_updates(updates[ax.index])
 
 
 class StageController:
@@ -209,7 +210,10 @@ class StageController:
         around it (inside the encoder's no-wrap zone). Persisted."""
         cx, cy = self.read_xy_counts()
         updates = _center_here_updates(self._s, cx, cy)
+        # Saved first: a failed save must leave the live frame in step with
+        # the FOVs, which the caller shifts only on success.
         save_axis_updates(updates)
+        _apply(self._s, updates)
         return updates
 
     def set_z_zero_here(self) -> dict[int, dict]:
@@ -219,8 +223,8 @@ class StageController:
         z = self._axis("z")
         cz = dev.get_status(z.index).position
         updates = {z.index: z.center_updates(cz, self._s.margin_um)}
+        save_axis_updates(updates)      # first, as in set_center_here
         z.apply_updates(updates[z.index])
-        save_axis_updates(updates)
         return updates
 
     def establish_frame(self, progress=None,
@@ -405,6 +409,7 @@ class MockStageController:
     def set_center_here(self) -> dict[int, dict]:
         cx, cy = self.read_xy_counts()
         updates = _center_here_updates(self._s, cx, cy)
+        _apply(self._s, updates)
         z = {"z": self._pos["z"]} if self._s.has_z else {}
         self._pos = {"x": 0.0, "y": 0.0, **z}   # "here" is now the origin
         self._target = dict(self._pos)

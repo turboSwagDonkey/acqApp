@@ -184,10 +184,15 @@ class _EncoderBase(PullWorker):
         circ = np.pi * dia if dia else 1.0
         return self._SIGN * rev_s * circ
 
-    def _emit_sample(self, v: float, t: float, mono: float | None = None) -> None:
+    def _emit_sample(self, v: float, t: float, mono: float | None = None,
+                     live: bool = True) -> None:
+        """`live=False` keeps the last live speed: a block's samples arrive
+        at once, so only its newest one's is ever read."""
         speed, dist = self._derive(v, t)
+        live_speed = (self._live_speed() if live or self._snap is None
+                      else self._snap[2])
         with self._lock:
-            self._snap = (v, speed, self._live_speed(),
+            self._snap = (v, speed, live_speed,
                           time.perf_counter() if mono is None else mono)
         # The sink gets the acquisition instant (None = stamp on arrival).
         self._publish((v, speed, dist, t), record=(v, speed, dist, mono))
@@ -272,9 +277,10 @@ class EncoderWorker(_EncoderBase):
                 if anchor is None:      # the block's last sample was ~now
                     anchor = now - (len(data) - 1) / rate
 
-                for v in data:
+                last = len(data) - 1
+                for k, v in enumerate(data):
                     t = i / rate
-                    self._emit_sample(float(v), t, anchor + t)
+                    self._emit_sample(float(v), t, anchor + t, live=k == last)
                     i += 1
 
                 n_win += len(data)

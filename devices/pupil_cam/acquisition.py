@@ -117,6 +117,13 @@ class PupilCameraWorker(PullWorker):
         self._exp_lock     = threading.Lock()
         self._pending_exp: float | None = None
         self._frame_shape: tuple[int, int] | None = None
+        self._skipped = 0
+
+    @property
+    def skipped_frames(self) -> int:
+        """Frames LatestImageOnly dropped (the loop fell behind); pylon's
+        count, so 0 where the camera doesn't report it."""
+        return self._skipped
 
     def set_exposure(self, us: float) -> None:
         """Queued for the grab thread; the camera is opened on the GUI one
@@ -224,6 +231,10 @@ class PupilCameraWorker(PullWorker):
                                       f"{grab.GetErrorDescription()} (more "
                                       f"are counted, reported at stop)")
                             continue
+                        try:
+                            self._skipped += int(grab.GetNumberOfSkippedImages())
+                        except Exception:           # noqa: BLE001 — not reported
+                            pass
                         frame = grab.Array.copy()   # buffer is reused
                         if self._frame_shape is None:
                             self._frame_shape = frame.shape
@@ -249,6 +260,9 @@ class PupilCameraWorker(PullWorker):
                 if failed > 1:
                     print(f"[pupil_cam] {failed} grabs failed of "
                           f"{failed + n}")
+                if self._skipped:
+                    print(f"[pupil_cam] {self._skipped} frames skipped (the "
+                          f"grab loop fell behind) of {self._skipped + n}")
                 try:
                     cam.StopGrabbing()
                 except Exception:
@@ -274,6 +288,10 @@ class MockPupilCameraWorker(PullWorker):
 
     def set_exposure(self, us: float) -> None:
         """No-op."""
+
+    @property
+    def skipped_frames(self) -> int:
+        return 0
 
     @property
     def frame_shape(self) -> tuple[int, int]:

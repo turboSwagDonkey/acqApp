@@ -152,7 +152,7 @@ class StageModule(ModuleAdapter):
         self.win.status(f"stage: connected ({ctrl.backend_kind})")
         self.controller = ctrl
         self._adopt(StagePollWorker(ctrl, s.poll_hz))
-        # A failed read ends the poll for good: the shown position goes stale.
+        # MAX_FAILS reads in a row end the poll: the shown position would go stale.
         self.worker.error.connect(self.panel.clear_position)
         self.worker.start()
         self.panel.bind_controller(ctrl)

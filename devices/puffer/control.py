@@ -82,12 +82,13 @@ class PufferController(QObject):
             task, self._task = self._task, None
         if task is None:
             return
-        try:
-            task.write(False)       # never leave the valve latched open
-            task.stop()
-            task.close()
-        except Exception:
-            pass
+        # Each step alone: a failed write must not keep the DAQ line reserved.
+        for step in (lambda: task.write(False),   # never leave it latched open
+                     task.stop, task.close):
+            try:
+                step()
+            except Exception:
+                pass
 
     def fire(self, duration_s: float | None = None) -> bool:
         """Open the valve for `duration_s`, or the configured default. False
@@ -101,11 +102,6 @@ class PufferController(QObject):
             print(f"[puffer] fire() ignored — no open DAQ task{where}")
             return False
         d = duration_s if duration_s is not None else self._s.duration_s
-        t = time.perf_counter()
-        self.puff_fired.emit(t, d)
-        sink = self._sink
-        if sink is not None:
-            sink(d)   # logged against the shared session clock by the Recorder
 
         def _pulse():
             try:
@@ -115,6 +111,15 @@ class PufferController(QObject):
                     self._open_until = max(self._open_until,
                                            time.perf_counter() + d)
                     task.write(True)
+                # Logged once open: a refused write logs no puff that wasn't.
+                # Guarded alone: a raise here would skip the close below.
+                try:
+                    self.puff_fired.emit(time.perf_counter(), d)
+                    sink = self._sink
+                    if sink is not None:
+                        sink(d)   # stamped on the session clock by the Recorder
+                except Exception as e:              # noqa: BLE001
+                    print(f"[puffer] puff not logged ({e})")
                 slept = False
                 try:
                     time.sleep(d)       # raises on a negative/NaN duration

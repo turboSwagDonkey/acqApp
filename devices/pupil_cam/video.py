@@ -22,6 +22,11 @@ class VideoFileCameraWorker(PullWorker):
 
     _STOP_WAIT_MS = 2000
 
+    @property
+    def skipped_frames(self) -> int:
+        """A file skips nothing; the camera's API, for the adapter."""
+        return 0
+
     def __init__(self, path: str | Path, rate_hz: float = 20.0,
                  loop: bool = True) -> None:
         super().__init__()

@@ -385,6 +385,24 @@ def check_controller_faults(r) -> None:
             f"Display with nothing to show (last ROI deleted under Live update) "
             f"points the mirrors off, not leaves the old frame lit "
             f"({dev.names()[-3:]})")
+
+    # A failed blank used to read as off: halt leaves the last frame lit.
+    c.apply_settings(DmdSettings(display_mode=MODE_ALL_ON))
+    c.display()
+    stops: list[int] = []
+    c.set_sink(stops.append)
+
+    def _refuse(**_kw):
+        raise RuntimeError("USB gone")
+    dev.SeqPut = _refuse
+    c.stop()
+    r.check(c.projecting and not stops,
+            "a blank that fails leaves the controller 'projecting' and logs no "
+            "stop, so the switch shows lit rather than a false off")
+    del dev.SeqPut                      # the class's again
+    c.stop()
+    r.check(not c.projecting and dev.blanked() and len(stops) == 1,
+            "…and the next stop retries the blank and ends dark")
     c.close()
 
     from acqApp.devices.dmd.control import MockDmdController

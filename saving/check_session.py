@@ -107,7 +107,10 @@ def check_recording(folder: Path) -> Findings:
         if n:
             (bad if key == "recorder_dropped_samples" else note)(
                 f"{n} samples {what}")
-    modules = set(filter(None, str(meta.get("modules", "")).split(",")))
+    if meta.get("pupil_frames_skipped"):
+        bad(f"pupil: {meta['pupil_frames_skipped']} frame(s) skipped by the "
+            f"camera (the grab loop fell behind)")
+    modules =set(filter(None, str(meta.get("modules", "")).split(",")))
 
     streams: dict[str, Stream] = {}
     data = next(iter(folder.glob("*_data.csv")), None)

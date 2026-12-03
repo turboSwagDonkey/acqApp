@@ -35,6 +35,7 @@ class SettingsPanel(QWidget):
         what was written). `calibration`: the rest. Both stack here; with a
         Stage tab the window lends them out: the strip on top of the stage
         controls, the calibration into the Stage's Settings."""
+        self._um_editing = False        # the offset box is driving the setpoint
         self._spn_um = spin(-_UM_SPAN, _UM_SPAN, 0.0, decimals=1, step=1.0,
                             suffix=" µm")
         self._spn_um.setToolTip(
@@ -106,6 +107,7 @@ class SettingsPanel(QWidget):
         # valueChanged: arrow-key nudges never "finish" editing.
         self._spn_v.valueChanged.connect(self._on_dpt)
         self._spn_um.valueChanged.connect(self._on_um)
+        self._spn_um.editingFinished.connect(self._sync_offset)   # shows the rounded value
         self._spn_cofocal.valueChanged.connect(self._on_calibration)
         self._spn_gain.valueChanged.connect(self._on_calibration)
         self._sync_offset()
@@ -133,7 +135,10 @@ class SettingsPanel(QWidget):
                 ends = sorted((v - s.cofocal_dpt) * s.um_per_dpt
                               for v in (self._spn_v.minimum(), self._spn_v.maximum()))
                 self._spn_um.setRange(*ends)
-                self._spn_um.setValue(s.offset_um())
+                # Not while it is the source: the dpt box's rounding would
+                # rewrite the number being typed (12 -> 11.99).
+                if not self._um_editing:
+                    self._spn_um.setValue(s.offset_um())
             else:
                 self._spn_um.setRange(-_UM_SPAN, _UM_SPAN)
                 self._spn_um.setValue(0.0)
@@ -146,7 +151,11 @@ class SettingsPanel(QWidget):
     def _on_um(self, um: float) -> None:
         s = self.settings
         if s.calibrated:
-            self._spn_v.setValue(s.dpt_for(um))     # emits through _on_dpt
+            self._um_editing = True
+            try:
+                self._spn_v.setValue(s.dpt_for(um))     # emits through _on_dpt
+            finally:
+                self._um_editing = False
 
     def _on_calibration(self, *_a) -> None:
         self._sync_offset()

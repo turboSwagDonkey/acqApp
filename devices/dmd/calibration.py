@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+from acqApp import named_store
+
 ON, OFF = np.uint8(255), np.uint8(0)
 
 
@@ -328,7 +330,7 @@ class DmdCalibration:
     def save(self, path: str | Path) -> Path:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
+        named_store.write_text(p, json.dumps(self.to_dict(), indent=2))
         return p
 
     @classmethod

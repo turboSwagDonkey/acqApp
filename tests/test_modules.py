@@ -1107,6 +1107,19 @@ def check_etl_offset(r: Report, win) -> None:
             f"calibration, the offset (max {p._spn_um.maximum()} µm)")
     p.set_limits(etl.controller.limits)
 
+    # Typed in: the setpoint's rounding used to rewrite the number mid-edit.
+    p._spn_gain.setValue(400.0)     # ~0.4 µm per setpoint step
+    p._spn_um.setValue(12.3)        # what each typed key does
+    typed = p._spn_um.value()
+    p._spn_um.editingFinished.emit()
+    want = round(p.settings.offset_um(), 1)
+    r.check(abs(typed - 12.3) < 1e-9 and abs(p._spn_um.value() - want) < 1e-9
+            and abs(want - 12.3) > 1e-6,
+            f"the offset box keeps what is typed, then shows the reachable "
+            f"value once done (typed {typed}, then {p._spn_um.value()}, "
+            f"reachable {want})")
+    p._spn_gain.setValue(40.0)
+
 
 def check_stage_overlay(r: Report, win) -> None:
     """The ETL's plane rides the stage's Z gauge; unloaded, it goes."""

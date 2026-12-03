@@ -158,16 +158,19 @@ class AlpDevice:
         dev.SetTiming()
         dev.Run(loop=True)
 
-    def blank(self) -> None:
+    def blank(self) -> bool:
         """Point every mirror off and hold it: the dark state. `halt()` alone
-        stops the sequence but leaves the mirrors as the last frame set them."""
+        stops the sequence but leaves the mirrors as the last frame set them,
+        so False (the blank failed) means they may still be lit."""
         if self._dev is None:
-            return
+            return True
         try:
             self.project(np.full((self.height, self.width), _OFF))
+            return True
         except Exception as e:                        # noqa: BLE001
             print(f"[DMD] blank: {e}")
             self.halt()
+            return False
 
     def halt(self) -> None:
         """Safe at any time. Steps guarded separately: an unplugged device
