@@ -234,6 +234,8 @@ devices/                one package per instrument
                         jogs (no Qt)
     control.py          StageController + mock; microns, soft-limit clamped
     driver.py           MCM6101 APT/serial driver; copy of stage_control's
+    fov_library.py      Stage settings' "Saved FOVs" box: every saved FOV
+                        (session + archive), snapshot preview, delete
     fov_picker.py       dialog to choose a saved FOV bookmark: session list +
                         Browse, thumbnails — devices/dmd/roi_picker.py's shape
     fov_preview.py      map right-click viewer: a saved FOV's ROI image

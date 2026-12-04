@@ -998,8 +998,8 @@ def check_window_limits(r: Report) -> None:
     full = ax.soft_limits_um()
     r.check(full[1] > 12000,
             f"home set: motion keeps the ±½-inch soft limits ({full})")
-    r.check(ax.window_limits_um() == (-350.0, 350.0),
-            "…and the window range is ±350 µm of home, for the map")
+    r.check(ax.window_limits_um() == (-3500.0, 3500.0),
+            "…and the window range is ±3.5 mm of home, for the map")
     r.check(ax.clamp_counts(ax.um_to_counts(1000.0)) == ax.um_to_counts(1000.0),
             "a 1000 µm target is not clamped to the window")
     bare = S.StageAxis(4, "X", 2.0)
@@ -1012,11 +1012,11 @@ def check_window_jog_never_jumps(r: Report) -> None:
     c = MockStageController(s)
     c.connect()
     c.set_center_here()
-    for _ in range(6):
-        c.jog_um("x", 100.0)
-        c.read_xy_um()
-    r.check(c.read_xy_um()[0] == 600.0,
-            f"jogs go past the 350 µm window ({c.read_xy_um()[0]})")
+    for _ in range(8):
+        c.jog_um("x", 500.0)
+        c.read_xy_um(), c.read_xy_um()       # the mock eases 300 µm per read
+    r.check(c.read_xy_um()[0] == 4000.0,
+            f"jogs go past the ±3.5 mm window ({c.read_xy_um()[0]})")
     _narrow(s.x, 350.0)
     _narrow(s.y, 350.0)
     for label, call in (("jog", lambda: c.jog_um("x", -50.0)),

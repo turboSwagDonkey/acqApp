@@ -360,13 +360,13 @@ def check_map_mouse(r: Report) -> None:
     r.check(len(got) == 2 and got[0][0] > 0 and got[0][1] > 0,
             f"dragging right/up from the dot emits +X/+Y µm ({got[:1]})")
     (x0, _), (_, y1) = p._s.x.soft_limits_um(), p._s.y.soft_limits_um()
-    r.check(len(got) == 2 and x0 <= got[1][0] < -350.0
-            and 350.0 < got[1][1] <= y1,
+    r.check(len(got) == 2 and x0 <= got[1][0] < -3500.0
+            and 3500.0 < got[1][1] <= y1,
             f"a drag off the map goes past the window, within the soft "
             f"limits ({got[-1:]})")
     r.check(not m.dragging and m._held_view is None,
             "release ends the mouse drag, and the map may rescale again")
-    m.set_position(-1000.0, 1000.0)
+    m.set_position(-5000.0, 5000.0)
     r.check(m._view()[0] == p._s.x.travel_limits_um(),
             "…zooming out once the stage is beyond the window")
     p._s.x.soft_min, p._s.x.soft_max = sorted((p._s.x.um_to_counts(-300.0),
@@ -587,6 +587,64 @@ def check_fovs_on_map(r: Report) -> None:
         (fov_store.SESSION_DIR / f"list{fov_store.SUFFIX}").unlink()
 
 
+def check_fov_library(r: Report) -> None:
+    """Settings' Saved FOVs box lists session + archive, previews one, and
+    deletes the selected (JSON + snapshot) after asking."""
+    global _ANSWER
+    from acqApp.devices.stage import fov_store
+    a = fov_store.load(fov_store.save("libA_fov", 1.0, 2.0, z_um=3.0,
+                                      png_bytes=b"not really a png"))
+    fov_store.save("libB_fov", 4.0, 5.0)
+    fov_store.ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
+    old = fov_store.ARCHIVE_DIR / f"libOld{fov_store.SUFFIX}"
+    old.write_text('{"name": "libOld_fov", "saved_at": "2020-01-01T00:00:00",'
+                   ' "x_um": 7, "y_um": 8}', encoding="utf-8")
+    p = _panel(FakeCtrl())
+    lib = p._fov_lib
+    lib.reload()
+    rows = {lib._tree.topLevelItem(i).text(0): lib._tree.topLevelItem(i)
+            for i in range(lib._tree.topLevelItemCount())}
+    r.check({"libA_fov", "libB_fov", "libOld_fov"} <= set(rows),
+            f"session and archive FOVs are both listed ({sorted(rows)})")
+    r.check(rows["libOld_fov"].text(5) == "archive"
+            and rows["libA_fov"].text(5) == "this run"
+            and rows["libA_fov"].text(6) == "yes",
+            "each row says where it lives and whether it has a snapshot")
+    r.check(not lib._btn_delete.isEnabled() and not lib._btn_preview.isEnabled(),
+            "nothing selected: Delete and Show are off")
+
+    shown = []
+    lib.preview_requested.connect(shown.append)
+    rows["libA_fov"].setSelected(True)
+    lib._preview()
+    r.check([f.path for f in shown] == [a.path], "Show previews the selected FOV")
+
+    p._active_fov = a
+    rows["libOld_fov"].setSelected(True)
+    ASKED.clear()
+    _ANSWER = QMessageBox.StandardButton.No
+    try:
+        lib._delete()
+    finally:
+        _ANSWER = QMessageBox.StandardButton.Yes
+    r.check(ASKED and a.path.exists() and old.exists(),
+            "Delete asks first; No deletes nothing")
+    for i in range(lib._tree.topLevelItemCount()):
+        it = lib._tree.topLevelItem(i)
+        it.setSelected(it.text(0) in ("libA_fov", "libOld_fov"))
+    lib._delete()
+    r.check(not a.path.exists() and not a.image_path.exists()
+            and not old.exists(),
+            "Yes removes the JSONs and the snapshot")
+    names = [lib._tree.topLevelItem(i).text(0)
+             for i in range(lib._tree.topLevelItemCount())]
+    map_names = [n for n, _, _ in p._map._fovs]
+    r.check("libB_fov" in names and "libA_fov" not in names
+            and "libA_fov" not in map_names and p._active_fov is None,
+            f"the list and the map drop them, and the active FOV clears "
+            f"({names}, {map_names})")
+
+
 def check_cam_axes(r: Report) -> None:
     """Measured axes turn the jogs and the map to the camera, and persist."""
     import math
@@ -748,7 +806,7 @@ def check_measure_gating(r: Report) -> None:
 
 
 def check_window(r: Report) -> None:
-    """Home (0,0) set: the map shows ±350 µm of it with the window dashed,
+    """Home (0,0) set: the map shows ±3.5 mm of it with the window dashed,
     zooming out when the stage is beyond; motion is never confined to it.
     Set home here sets it, after asking, without moving the stage."""
     global _ANSWER
@@ -767,8 +825,8 @@ def check_window(r: Report) -> None:
     p._map.resize(400, 400)
     p._map.set_fovs([("near_fov", 100.0, -50.0)])
     p.set_readout(10.0, 10.0)
-    r.check(p._map._view() == ((-350.0, 350.0), (-350.0, 350.0)),
-            "home set, stage inside: the map shows ±350 µm of home")
+    r.check(p._map._view() == ((-3500.0, 3500.0), (-3500.0, 3500.0)),
+            "home set, stage inside: the map shows ±3.5 mm of home")
     p._map.grab()                                   # window + labels paint
     from PyQt6.QtCore import QPointF
     xf = p._map._frame()
@@ -776,14 +834,14 @@ def check_window(r: Report) -> None:
     r.check(p._map.fov_at(sq + QPointF(3, 3)) == 0
             and p._map.fov_at(xf.to_px(-300.0, 300.0)) is None,
             "a right-click finds the FOV square under it, and only there")
-    p.set_readout(1000.0, 0.0)
+    p.set_readout(5000.0, 0.0)
     r.check(p._map._view()[0] == p._s.x.travel_limits_um(),
             "the stage beyond the window: the map zooms out to the travel")
 
     WARNINGS.clear()
     ctrl.calls.clear()
     p.set_readout(0.0, 0.0)
-    p.goto_fov(SimpleNamespace(name="far_fov", x_um=1000.0, y_um=0.0,
+    p.goto_fov(SimpleNamespace(name="far_fov", x_um=5000.0, y_um=0.0,
                                z_um=None, path=None))
     r.check(any(n == "move_to_um" for n, *_ in ctrl.calls) and not WARNINGS,
             f"an FOV beyond the window is reached, not refused "
@@ -1022,6 +1080,7 @@ def main() -> int:
     check_mouse_only(r)
     check_home_shifts_fovs(r)
     check_fovs_on_map(r)
+    check_fov_library(r)
     check_cam_axes(r)
     check_measure_gating(r)
     check_save_fov_disk_error(r)

@@ -18,6 +18,7 @@ from acqApp.devices.stage import fov_store
 from acqApp.devices.stage.axes_measure import AxesMeasurement
 from acqApp.devices.stage.cam_axes import camera_jog, describe
 from acqApp.devices.stage.control import step_toward
+from acqApp.devices.stage.fov_library import FovLibrary
 from acqApp.devices.stage.map_widget import StageMap, ZGauge
 from acqApp.devices.stage.settings import (
     _BAD, WINDOW_DIAMETER_UM, WINDOW_RANGE_UM, StageSettings, load_settings,
@@ -268,8 +269,8 @@ class SettingsPanel(QWidget):
         self._btn_home.setStyleSheet(style.big_outline_btn("stage"))
         self._btn_home.setToolTip(
             "Declare the CURRENT position as home (0,0), the centre of the "
-            f"imaging window: the map draws the {WINDOW_DIAMETER_UM:g} µm "
-            f"window around it and shows ±{WINDOW_RANGE_UM:g} µm. Doesn't "
+            f"imaging window: the map draws the {WINDOW_DIAMETER_UM / 1000:g} mm "
+            f"window around it and shows ±{WINDOW_RANGE_UM / 1000:g} mm. Doesn't "
             "move the stage, and doesn't limit where it can go.")
         self._btn_home.clicked.connect(self._set_home_here)
         vroot.addWidget(self._motion)
@@ -304,9 +305,12 @@ class SettingsPanel(QWidget):
         motion = QGroupBox("Motion")
         QVBoxLayout(motion).addLayout(pairs_grid(
             ("Max drag speed:", self._spn_drag), steps, per_row=1, gap=12))
+        self._fov_lib = FovLibrary()
+        self._fov_lib.preview_requested.connect(self.fov_preview_requested)
+        self._fov_lib.deleted.connect(self._on_fovs_deleted)
         root.addWidget(frame)
         root.addWidget(motion)
-        root.addStretch()
+        root.addWidget(self._fov_lib, 1)
         # Motion by mouse only (Esc = STOP ALL aside): a focused jog arrow
         # would otherwise jog on Space.
         mouse_only(self.view)
@@ -798,6 +802,13 @@ class SettingsPanel(QWidget):
         self._map_fovs = fovs
         self._map.set_fovs([(f.name, f.x_um, f.y_um) for f in fovs],
                            act.name if act is not None else "")
+        if self._fov_lib.isVisible():         # hidden, it reloads when shown
+            self._fov_lib.reload()
+
+    def _on_fovs_deleted(self, paths: list) -> None:
+        if self._active_fov is not None and self._active_fov.path in paths:
+            self._active_fov = None
+        self.refresh_fovs()
 
     def _on_fov_menu(self, i: int, pos) -> None:
         fov = self._map_fovs[i]     # set with the map's list: always in range

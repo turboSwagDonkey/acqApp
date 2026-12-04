@@ -19,8 +19,8 @@ _SHARED_CONFIG = Path(__file__).resolve().parents[3] / "stage_control" / "config
 FULL_TRAVEL_UM = 25400.0        # 1 inch per axis
 # Home (0,0) is the imaging window's centre. The map shows ±WINDOW_RANGE_UM
 # of it, with the window drawn dashed. A view only: motion is not confined.
-WINDOW_RANGE_UM = 350.0
-WINDOW_DIAMETER_UM = 300.0
+WINDOW_RANGE_UM = 3500.0
+WINDOW_DIAMETER_UM = 3000.0
 
 # Legend colours, shared with map_widget.py.
 _C_CUR, _C_ORIGIN, _C_SOFT = "#1f77b4", "#2ca02c", "#b58900"

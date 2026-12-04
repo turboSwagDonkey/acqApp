@@ -86,6 +86,13 @@ def load(path: str | Path) -> SavedFov:
         image_path=img if img.is_file() else None)
 
 
+def delete(fov: SavedFov) -> None:
+    """Remove a FOV's JSON and its snapshot. Raises OSError. Routine steps
+    keep their own copy of the position, so none of them break."""
+    fov.path.unlink(missing_ok=True)
+    _img_for(fov.path).unlink(missing_ok=True)
+
+
 def shift_today(dx_um: float = 0.0, dy_um: float = 0.0,
                 dz_um: float = 0.0) -> tuple[list[str], list[str]]:
     """Home (or Z's zero) moved by (dx, dy, dz) in the old frame: every FOV
